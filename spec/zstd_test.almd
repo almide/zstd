@@ -87,7 +87,8 @@ test "what is compressed comes back, whole and in pieces" {
     assert_eq(SIZES, [bytes.len(input)])
     OUTPUT = bytes.new()
     assert_eq(zstd.compress_to(input, keep), bytes.len(packed))
-    assert(zstd.decompress(OUTPUT)! == input)
+    let gathered = OUTPUT
+    assert(zstd.decompress(gathered)! == input)
   }
 }
 
