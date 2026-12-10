@@ -1962,6 +1962,8 @@ local effect fn frame_pull(pull: effect (Int, Int) -> Bytes, first: Bytes, at: I
   ok(FrameEnd { pos: bp, op: done })
 }
 
+let STREAM_WINDOW_MOST = 134217728
+
 effect fn decompress_from(n: Int, pull: effect (Int, Int) -> Bytes, expect: (Int) -> Unit, sink: (Bytes, Int, Int) -> Unit) -> Result[Int, String] = {
   var out = WINDOW_CACHE
   WINDOW_CACHE = bytes.new()
@@ -1986,6 +1988,7 @@ effect fn decompress_from(n: Int, pull: effect (Int, Int) -> Bytes, expect: (Int
     } else {
       guard magic == 4247762216 else err("zstd: not a zstd frame")
       let head = frame_head(first, 0, n - pos)!
+      guard head.window <= STREAM_WINDOW_MOST else err("zstd: the frame asks for a window of ${head.window} bytes, and ${STREAM_WINDOW_MOST} is the most")
       expect(head.size)
       let done = frame_pull(pull, first, pos, head, out, st, tab, huf, x2, lit, wk, sink)!
       pos = done.pos
