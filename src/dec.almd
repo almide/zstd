@@ -1,0 +1,2062 @@
+import self.xxh
+
+let LL_BASE = [
+  0,
+  1,
+  2,
+  3,
+  4,
+  5,
+  6,
+  7,
+  8,
+  9,
+  10,
+  11,
+  12,
+  13,
+  14,
+  15,
+  16,
+  18,
+  20,
+  22,
+  24,
+  28,
+  32,
+  40,
+  48,
+  64,
+  128,
+  256,
+  512,
+  1024,
+  2048,
+  4096,
+  8192,
+  16384,
+  32768,
+  65536
+]
+
+let LL_BITS = [
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  1,
+  1,
+  1,
+  1,
+  2,
+  2,
+  3,
+  3,
+  4,
+  6,
+  7,
+  8,
+  9,
+  10,
+  11,
+  12,
+  13,
+  14,
+  15,
+  16
+]
+
+let ML_BASE = [
+  3,
+  4,
+  5,
+  6,
+  7,
+  8,
+  9,
+  10,
+  11,
+  12,
+  13,
+  14,
+  15,
+  16,
+  17,
+  18,
+  19,
+  20,
+  21,
+  22,
+  23,
+  24,
+  25,
+  26,
+  27,
+  28,
+  29,
+  30,
+  31,
+  32,
+  33,
+  34,
+  35,
+  37,
+  39,
+  41,
+  43,
+  47,
+  51,
+  59,
+  67,
+  83,
+  99,
+  131,
+  259,
+  515,
+  1027,
+  2051,
+  4099,
+  8195,
+  16387,
+  32771,
+  65539
+]
+
+let ML_BITS = [
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  1,
+  1,
+  1,
+  1,
+  2,
+  2,
+  3,
+  3,
+  4,
+  4,
+  5,
+  7,
+  8,
+  9,
+  10,
+  11,
+  12,
+  13,
+  14,
+  15,
+  16
+]
+
+let LL_DEFAULT = [
+  4,
+  3,
+  2,
+  2,
+  2,
+  2,
+  2,
+  2,
+  2,
+  2,
+  2,
+  2,
+  2,
+  1,
+  1,
+  1,
+  2,
+  2,
+  2,
+  2,
+  2,
+  2,
+  2,
+  2,
+  2,
+  3,
+  2,
+  1,
+  1,
+  1,
+  1,
+  1,
+  -1,
+  -1,
+  -1,
+  -1
+]
+
+let OF_DEFAULT = [
+  1,
+  1,
+  1,
+  1,
+  1,
+  1,
+  2,
+  2,
+  2,
+  1,
+  1,
+  1,
+  1,
+  1,
+  1,
+  1,
+  1,
+  1,
+  1,
+  1,
+  1,
+  1,
+  1,
+  1,
+  -1,
+  -1,
+  -1,
+  -1,
+  -1
+]
+
+let ML_DEFAULT = [
+  1,
+  4,
+  3,
+  2,
+  2,
+  2,
+  2,
+  2,
+  2,
+  1,
+  1,
+  1,
+  1,
+  1,
+  1,
+  1,
+  1,
+  1,
+  1,
+  1,
+  1,
+  1,
+  1,
+  1,
+  1,
+  1,
+  1,
+  1,
+  1,
+  1,
+  1,
+  1,
+  1,
+  1,
+  1,
+  1,
+  1,
+  1,
+  1,
+  1,
+  1,
+  1,
+  1,
+  1,
+  1,
+  1,
+  -1,
+  -1,
+  -1,
+  -1,
+  -1,
+  -1,
+  -1
+]
+
+let REGION = 4096
+
+let WEIGHT_TABLE_AT = 24576
+
+let TABLES_SIZE = 32768
+
+let BLOCK_MAX = 131072
+
+let SLACK = 32
+
+var OUT_CACHE: Bytes = bytes.new()
+
+var WINDOW_CACHE: Bytes = bytes.new()
+
+let STREAM_ROOM = 524288
+
+let WK_NEXT = 512
+
+let WK_SPREAD = 1024
+
+let WK_WEIGHT = 1536
+
+let WK_RANK = 1792
+
+let WK_CODE = 2048
+
+let WK_HIGH = 4096
+
+let WK_SUM = 5120
+
+let WK_SIZE = 5184
+
+let LOW32 = 4294967295
+
+type State = { rep0: Int, rep1: Int, rep2: Int, ll_at: Int, ll_log: Int, of_at: Int, of_log: Int, ml_at: Int, ml_log: Int, huf_bits: Int, x2_ready: Bool, lit_raw: Bool, lit_at: Int, lit_len: Int }
+
+type FrameEnd = { pos: Int, op: Int }
+
+type Head = { at: Int, window: Int, size: Int, checksum: Int }
+
+type Cursor = { pos: Int, bc: Int, sl: Int, so: Int, sm: Int, rep0: Int, rep1: Int, rep2: Int, op: Int, lp: Int, left: Int }
+
+local fn load_end(src: Bytes, base: Int, len: Int) -> Int =
+  if len >= 8 then bytes.get_i64_le(src, base + len - 8) ?? 0
+  else if len <= 0 then 0
+  else {
+    var v = 0
+    var i = 0
+    while i < len {
+      v = int.bor(v, int.bshl(bytes.get(src, base + i) ?? 0, 8 * (i + 8 - len)))
+      i = i + 1
+    }
+    v
+  }
+
+local fn peek_at(src: Bytes, base: Int, bitpos: Int, n: Int) -> Int =
+  if bitpos <= 0 or n == 0 then 0
+  else {
+    let len = int.bshr(bitpos + 7, 3)
+    let bc = len * 8 - bitpos
+    int.band(int.bshr(int.bshl(load_end(src, base, len), bc), 64 - n), int.bshl(1, n) - 1)
+  }
+
+local fn high_bit(x: Int) -> Int = 63 - int.count_leading_zeros(int.bor(x, 1))
+
+local fn stream_bits(src: Bytes, base: Int, len: Int) -> Int =
+  if len <= 0 then -1
+  else {
+    let last = bytes.get(src, base + len - 1) ?? 0
+    if last == 0 then -1 else len * 8 - (8 - high_bit(last))
+  }
+
+local fn load_forward(src: Bytes, p: Int) -> Int =
+  if p + 8 <= bytes.len(src) then bytes.get_i64_le(src, p) ?? 0
+  else {
+    var v = 0
+    var i = 0
+    while i < 8 {
+      v = int.bor(v, int.bshl(bytes.get(src, p + i) ?? 0, 8 * i))
+      i = i + 1
+    }
+    v
+  }
+
+local fn read_counts(src: Bytes, pos: Int, fin: Int, max_sym: Int, max_log: Int, mut wk: Bytes) -> Int = {
+  guard pos < fin else -1
+  var base = pos
+  var win = load_forward(src, base)
+  let log = int.band(win, 15) + 5
+  guard log <= max_log else -2
+  var bit = pos * 8 + 4
+  var remaining = int.bshl(1, log) + 1
+  var threshold = int.bshl(1, log)
+  var nbits = log + 1
+  var sym = 0
+  while remaining > 1 and sym <= max_sym {
+    if bit - base * 8 > 32 then {
+      base = int.bshr(bit, 3)
+      win = load_forward(src, base)
+    } else ()
+    let maxv = 2 * threshold - 1 - remaining
+    let peeked = int.bshr_logical(win, bit - base * 8)
+    let low = int.band(peeked, threshold - 1)
+    var count = low
+    if low < maxv then {
+      bit = bit + nbits - 1
+    } else {
+      let full = int.band(peeked, 2 * threshold - 1)
+      count = if full >= threshold then full - maxv else full
+      bit = bit + nbits
+    }
+    count = count - 1
+    remaining = remaining - int.abs(count)
+    bytes.put_u16_le(wk, 2 * sym, int.band(count, 65535))
+    sym = sym + 1
+    if count == 0 then {
+      var more = true
+      while more {
+        if bit - base * 8 > 32 then {
+          base = int.bshr(bit, 3)
+          win = load_forward(src, base)
+        } else ()
+        let rep = int.band(int.bshr_logical(win, bit - base * 8), 3)
+        bit = bit + 2
+        guard sym + rep <= max_sym + 1 else -3
+        var z = 0
+        while z < rep {
+          bytes.put_u16_le(wk, 2 * (sym + z), 0)
+          z = z + 1
+        }
+        sym = sym + rep
+        more = rep == 3
+      }
+    } else ()
+    while remaining < threshold and threshold > 1 {
+      nbits = nbits - 1
+      threshold = int.bshr(threshold, 1)
+    }
+  }
+  guard remaining == 1 else -4
+  let used = int.bshr(bit - pos * 8 + 7, 3)
+  guard pos + used <= fin else -1
+  used + int.bshl(sym, 16) + int.bshl(log, 32)
+}
+
+local fn code_entry(kind: Int, sym: Int) -> Int = match kind {
+  0 => LL_BASE[sym] + int.bshl(int.bshl(1, LL_BITS[sym]), 17),
+  1 => int.bshl(1, sym),
+  2 => ML_BASE[sym] + int.bshl(int.bshl(1, ML_BITS[sym]), 17),
+  _ => sym,
+}
+
+local fn entry_bits(e: Int) -> Int = 63 - int.count_leading_zeros(int.band(int.bshr(e, 34), 1023))
+
+local fn entry_next(e: Int) -> Int = int.bshl(int.bshr(e, 51), 3)
+
+local fn entry_mask(e: Int) -> Int = int.band(int.bshr(e, 34), 1023) - 1
+
+local fn entry_extra(e: Int) -> Int = 63 - int.count_leading_zeros(int.band(int.bshr(e, 17), 131071))
+
+local fn entry_extra_mask(e: Int) -> Int = int.band(int.bshr(e, 17), 131071) - 1
+
+local fn max_symbol(kind: Int) -> Int = match kind {
+  0 => 35,
+  1 => 31,
+  _ => 52,
+}
+
+local fn max_log(kind: Int) -> Int = if kind == 1 then 8 else 9
+
+local fn default_log(kind: Int) -> Int = if kind == 1 then 5 else 6
+
+local fn build_table(mut wk: Bytes, nsym: Int, log: Int, kind: Int, mut tab: Bytes, at: Int) -> Int = {
+  guard bytes.len(wk) >= 5120 else -5
+  guard bytes.len(tab) >= 32768 else -5
+  let size = int.bshl(1, log)
+  var high = size - 1
+  var s = 0
+  while s < nsym {
+    bytes.put_i64_le(wk, WK_CODE + 8 * s, code_entry(kind, s))
+    let c = bytes.get_u16_le(wk, 2 * s) ?? 0
+    if c == 65535 then {
+      bytes.put_u8(wk, WK_SPREAD + high, s)
+      high = high - 1
+      bytes.put_u16_le(wk, WK_NEXT + 2 * s, 1)
+    } else {
+      bytes.put_u16_le(wk, WK_NEXT + 2 * s, c)
+    }
+    s = s + 1
+  }
+  let step = int.bshr(size, 1) + int.bshr(size, 3) + 3
+  let mask = size - 1
+  var pos = 0
+  s = 0
+  while s < nsym {
+    let c = bytes.get_u16_le(wk, 2 * s) ?? 0
+    if c != 65535 then {
+      var i = 0
+      while i < c {
+        bytes.put_u8(wk, WK_SPREAD + int.band(pos, 511), s)
+        pos = int.band(pos + step, mask)
+        while pos > high {
+          pos = int.band(pos + step, mask)
+        }
+        i = i + 1
+      }
+    } else ()
+    s = s + 1
+  }
+  guard pos == 0 else -5
+  let base = int.band(at, 28672)
+  let origin = int.bshr(base, 3) - size
+  var u = 0
+  while u < size {
+    let m = int.band(u, 511)
+    let sym = bytes.get(wk, 1024 + m) ?? 0
+    let slot = 512 + 2 * sym
+    let nx = bytes.get_u16_le(wk, slot) ?? 0
+    bytes.put_u16_le(wk, slot, nx + 1)
+    let nb = log - 63 + int.count_leading_zeros(int.bor(nx, 1))
+    let state = int.bshl(1, nb + 34) + int.bshl(origin + int.bshl(nx, nb), 51)
+    bytes.put_i64_le(tab, base + 8 * m, (bytes.get_i64_le(wk, 2048 + 8 * sym) ?? 0) + state)
+    u = u + 1
+  }
+  0
+}
+
+local fn load_default(mut wk: Bytes, dist: List[Int]) -> Int = {
+  var i = 0
+  for c in dist {
+    bytes.put_u16_le(wk, 2 * i, int.band(c, 65535))
+    i = i + 1
+  }
+  i
+}
+
+local fn fse_weights(src: Bytes, pos: Int, fin: Int, mut wk: Bytes, mut tab: Bytes) -> Int = {
+  let nc = read_counts(src, pos, fin, 255, 6, wk)
+  guard nc >= 0 else nc
+  let log = int.bshr(nc, 32)
+  let built = build_table(wk, int.band(int.bshr(nc, 16), 65535), log, 3, tab, WEIGHT_TABLE_AT)
+  guard built >= 0 else built
+  let base = pos + int.band(nc, 65535)
+  var bitpos = stream_bits(src, base, fin - base)
+  guard bitpos >= 0 else -6
+  var s1 = WEIGHT_TABLE_AT + 8 * peek_at(src, base, bitpos, log)
+  bitpos = bitpos - log
+  var s2 = WEIGHT_TABLE_AT + 8 * peek_at(src, base, bitpos, log)
+  bitpos = bitpos - log
+  guard bitpos >= 0 else -7
+  var n = 0
+  var open = true
+  while open {
+    guard n <= 253 else -8
+    let e1 = bytes.get_i64_le(tab, s1) ?? 0
+    bytes.put_u8(wk, WK_WEIGHT + n, int.band(e1, 255))
+    n = n + 1
+    let nb1 = entry_bits(e1)
+    s1 = entry_next(e1) + 8 * peek_at(src, base, bitpos, nb1)
+    bitpos = bitpos - nb1
+    if bitpos < 0 then {
+      let e2 = bytes.get_i64_le(tab, s2) ?? 0
+      bytes.put_u8(wk, WK_WEIGHT + n, int.band(e2, 255))
+      n = n + 1
+      open = false
+    } else {
+      guard n <= 253 else -8
+      let e2 = bytes.get_i64_le(tab, s2) ?? 0
+      bytes.put_u8(wk, WK_WEIGHT + n, int.band(e2, 255))
+      n = n + 1
+      let nb2 = entry_bits(e2)
+      s2 = entry_next(e2) + 8 * peek_at(src, base, bitpos, nb2)
+      bitpos = bitpos - nb2
+      if bitpos < 0 then {
+        let e3 = bytes.get_i64_le(tab, s1) ?? 0
+        bytes.put_u8(wk, WK_WEIGHT + n, int.band(e3, 255))
+        n = n + 1
+        open = false
+      } else ()
+    }
+  }
+  n
+}
+
+local fn read_huffman(src: Bytes, pos: Int, fin: Int, mut wk: Bytes, mut tab: Bytes, mut huf: Bytes) -> Int = {
+  guard pos < fin else -9
+  let head = bytes.get(src, pos) ?? 0
+  var n = 0
+  var used = 0
+  if head >= 128 then {
+    n = head - 127
+    let nbytes = int.bshr(n + 1, 1)
+    guard pos + 1 + nbytes <= fin else -10
+    var i = 0
+    while i < n {
+      let b = bytes.get(src, pos + 1 + int.bshr(i, 1)) ?? 0
+      bytes.put_u8(
+        wk,
+        WK_WEIGHT + i,
+        if int.band(i, 1) == 0 then int.bshr(b, 4) else int.band(b, 15),
+      )
+      i = i + 1
+    }
+    used = 1 + nbytes
+  } else {
+    guard head > 0 and pos + 1 + head <= fin else -10
+    let got = fse_weights(src, pos + 1, pos + 1 + head, wk, tab)
+    guard got >= 0 else got
+    n = got
+    used = 1 + head
+  }
+  var r = 0
+  while r < 16 {
+    bytes.put_u32_le(wk, WK_RANK + 4 * r, 0)
+    r = r + 1
+  }
+  var sum = 0
+  var i = 0
+  while i < n {
+    let w = bytes.get(wk, WK_WEIGHT + i) ?? 0
+    guard w <= 12 else -11
+    if w > 0 then {
+      sum = sum + int.bshl(1, w - 1)
+    } else ()
+    bytes.put_u32_le(wk, WK_RANK + 4 * w, (bytes.get_u32_le(wk, WK_RANK + 4 * w) ?? 0) + 1)
+    i = i + 1
+  }
+  guard sum > 0 else -12
+  let bits = high_bit(sum) + 1
+  guard bits <= 11 else -13
+  let rest = int.bshl(1, bits) - sum
+  guard int.band(rest, rest - 1) == 0 else -14
+  let last = high_bit(rest) + 1
+  bytes.put_u8(wk, WK_WEIGHT + n, last)
+  bytes.put_u32_le(wk, WK_RANK + 4 * last, (bytes.get_u32_le(wk, WK_RANK + 4 * last) ?? 0) + 1)
+  let total = n + 1
+  let ones = bytes.get_u32_le(wk, WK_RANK + 4) ?? 0
+  guard ones >= 2 and int.band(ones, 1) == 0 else -15
+  var start = 0
+  var w = 1
+  while w <= bits {
+    let c = bytes.get_u32_le(wk, WK_RANK + 4 * w) ?? 0
+    bytes.put_u32_le(wk, WK_RANK + 4 * w, start)
+    start = start + int.bshl(c, w - 1)
+    w = w + 1
+  }
+  var s = 0
+  while s < total {
+    let ws = bytes.get(wk, WK_WEIGHT + s) ?? 0
+    if ws > 0 then {
+      let run = int.bshl(1, ws - 1)
+      let entry = s + int.bshl(bits + 1 - ws, 8)
+      let at = bytes.get_u32_le(wk, WK_RANK + 4 * ws) ?? 0
+      if run >= 4 then {
+        let four = int.wrap_mul(entry, 281479271743489)
+        var k = 0
+        while k < run {
+          bytes.put_i64_le(huf, 2 * (at + k), four)
+          k = k + 4
+        }
+      } else {
+        var k = 0
+        while k < run {
+          bytes.put_u16_le(huf, 2 * (at + k), entry)
+          k = k + 1
+        }
+      }
+      bytes.put_u32_le(wk, WK_RANK + 4 * ws, at + run)
+    } else ()
+    s = s + 1
+  }
+  used + int.bshl(bits, 16)
+}
+
+local fn build_x2(huf: Bytes, hbits: Int, mut x2: Bytes) -> Unit = {
+  guard bytes.len(x2) >= 8192 else ()
+  let pad = 11 - hbits
+  var idx = 0
+  while idx < 2048 {
+    let e1 = bytes.get_u16_le(huf, int.bshl(int.bshr(idx, pad), 1)) ?? 0
+    let nb1 = int.bshr(e1, 8)
+    let fits = nb1 >= 1 and nb1 <= 11
+    let span = if fits then int.bshl(1, 11 - nb1) else 1
+    let run = if idx + span > 2048 then 2048 - idx else span
+    let single = int.band(e1, 255) + int.bshl(int.bshl(1, if fits then nb1 else 0), 20) + 65536
+    let pair = int.band(e1, 255) + 131072
+    let room = 11 - nb1
+    let shift = if fits then nb1 else 0
+    let at = int.bshl(idx, 2)
+    var j = 0
+    while j < run {
+      let e2 = bytes.get_u16_le(huf, int.bshl(int.bshr(int.bshl(j, shift), pad), 1)) ?? 0
+      let n2 = int.bshr(e2, 8)
+      let v = if n2 <= room then pair + int.bshl(int.band(e2, 255), 8) + int.bshl(
+        int.bshl(1, nb1 + n2),
+        20,
+      ) else single
+      let wide = if n2 >= 1 and n2 < room then int.bshl(1, room - n2) else 1
+      let len = if j + wide > run then run - j else wide
+      let p = at + int.bshl(j, 2)
+      if len == 1 then bytes.put_u32_le(x2, int.band(p, 8188), v)
+      else {
+        let vv = v + int.bshl(v, 32)
+        let stop = p + int.bshl(len, 2)
+        var q = p
+        while q < stop {
+          bytes.put_i64_le(x2, int.band(q, 8184), vv)
+          q = q + 8
+        }
+      }
+      j = j + len
+    }
+    idx = idx + run
+  }
+}
+
+local fn huf_run(src: Bytes, base: Int, mut dst: Bytes, p0: Int, pend: Int, huf: Bytes, hbits: Int, bitpos0: Int) -> Int =
+  if bitpos0 < 0 then -1
+  else {
+    var p = p0
+    var len = int.bshr(bitpos0 + 7, 3)
+    var bc = len * 8 - bitpos0
+    let sh = 63 - hbits
+    let pick = int.bshl(2, hbits) - 2
+    while p + 4 <= pend and len >= 16 {
+      var b = int.bshl(bytes.get_i64_le(src, base + len - 8) ?? 0, bc)
+      let e0 = bytes.get_u16_le(huf, int.band(int.bshr(b, sh), pick)) ?? 0
+      b = int.bshl(b, int.bshr(e0, 8))
+      let e1 = bytes.get_u16_le(huf, int.band(int.bshr(b, sh), pick)) ?? 0
+      b = int.bshl(b, int.bshr(e1, 8))
+      let e2 = bytes.get_u16_le(huf, int.band(int.bshr(b, sh), pick)) ?? 0
+      b = int.bshl(b, int.bshr(e2, 8))
+      let e3 = bytes.get_u16_le(huf, int.band(int.bshr(b, sh), pick)) ?? 0
+      let four = int.band(e0, 255) + int.bshl(int.band(e1, 255), 8) + int.bshl(
+        int.band(e2, 255),
+        16,
+      ) + int.bshl(int.band(e3, 255), 24)
+      bytes.put_u32_le(dst, p, four)
+      bc = bc + int.bshr(e0, 8) + int.bshr(e1, 8) + int.bshr(e2, 8) + int.bshr(e3, 8)
+      len = len - int.bshr(bc, 3)
+      bc = int.band(bc, 7)
+      p = p + 4
+    }
+    var bitpos = len * 8 - bc
+    while p < pend {
+      let e = bytes.get_u16_le(huf, int.bshl(peek_at(src, base, bitpos, hbits), 1)) ?? 0
+      bytes.put_u8(dst, p, int.band(e, 255))
+      bitpos = bitpos - int.bshr(e, 8)
+      p = p + 1
+    }
+    bitpos
+  }
+
+local fn huf_rounds(src: Bytes, d1: Int, d2: Int, d3: Int, d4: Int, mut dst: Bytes, seg: Int, total: Int, x2: Bytes, mut st: Bytes) -> Unit = {
+  guard bytes.len(x2) >= 8192 else ()
+  guard bytes.len(st) >= 96 else ()
+  var n1 = bytes.get_i64_le(st, 0) ?? 0
+  var n2 = bytes.get_i64_le(st, 8) ?? 0
+  var n3 = bytes.get_i64_le(st, 16) ?? 0
+  var n4 = bytes.get_i64_le(st, 24) ?? 0
+  var k1 = bytes.get_i64_le(st, 32) ?? 0
+  var k2 = bytes.get_i64_le(st, 40) ?? 0
+  var k3 = bytes.get_i64_le(st, 48) ?? 0
+  var k4 = bytes.get_i64_le(st, 56) ?? 0
+  var p1 = 0
+  var p2 = seg
+  var p3 = 2 * seg
+  var p4 = 3 * seg
+  let f1 = seg - 10
+  let f2 = 2 * seg - 10
+  let f3 = 3 * seg - 10
+  let f4 = total - 10
+  var slack = int.bor(
+    int.bor(int.bor(f1 - p1, f2 - p2), int.bor(f3 - p3, f4 - p4)),
+    int.bor(int.bor(n1 - 16, n2 - 16), int.bor(n3 - 16, n4 - 16)),
+  )
+  while slack >= 0 {
+    var w1 = int.bor(int.bshl(bytes.get_i64_le(src, d1 + n1 - 8) ?? 0, k1), 1)
+    var w2 = int.bor(int.bshl(bytes.get_i64_le(src, d2 + n2 - 8) ?? 0, k2), 1)
+    var w3 = int.bor(int.bshl(bytes.get_i64_le(src, d3 + n3 - 8) ?? 0, k3), 1)
+    var w4 = int.bor(int.bshl(bytes.get_i64_le(src, d4 + n4 - 8) ?? 0, k4), 1)
+    let a01 = bytes.get_u32_le(x2, int.bshl(int.bshr_logical(w1, 53), 2)) ?? 0
+    let a02 = bytes.get_u32_le(x2, int.bshl(int.bshr_logical(w2, 53), 2)) ?? 0
+    let a03 = bytes.get_u32_le(x2, int.bshl(int.bshr_logical(w3, 53), 2)) ?? 0
+    let a04 = bytes.get_u32_le(x2, int.bshl(int.bshr_logical(w4, 53), 2)) ?? 0
+    bytes.put_u16_le(dst, p1, int.band(a01, 65535))
+    bytes.put_u16_le(dst, p2, int.band(a02, 65535))
+    bytes.put_u16_le(dst, p3, int.band(a03, 65535))
+    bytes.put_u16_le(dst, p4, int.band(a04, 65535))
+    p1 = p1 + int.band(int.bshr(a01, 16), 15)
+    p2 = p2 + int.band(int.bshr(a02, 16), 15)
+    p3 = p3 + int.band(int.bshr(a03, 16), 15)
+    p4 = p4 + int.band(int.bshr(a04, 16), 15)
+    w1 = int.wrap_mul(w1, int.bshr_logical(a01, 20))
+    w2 = int.wrap_mul(w2, int.bshr_logical(a02, 20))
+    w3 = int.wrap_mul(w3, int.bshr_logical(a03, 20))
+    w4 = int.wrap_mul(w4, int.bshr_logical(a04, 20))
+    let a11 = bytes.get_u32_le(x2, int.bshl(int.bshr_logical(w1, 53), 2)) ?? 0
+    let a12 = bytes.get_u32_le(x2, int.bshl(int.bshr_logical(w2, 53), 2)) ?? 0
+    let a13 = bytes.get_u32_le(x2, int.bshl(int.bshr_logical(w3, 53), 2)) ?? 0
+    let a14 = bytes.get_u32_le(x2, int.bshl(int.bshr_logical(w4, 53), 2)) ?? 0
+    bytes.put_u16_le(dst, p1, int.band(a11, 65535))
+    bytes.put_u16_le(dst, p2, int.band(a12, 65535))
+    bytes.put_u16_le(dst, p3, int.band(a13, 65535))
+    bytes.put_u16_le(dst, p4, int.band(a14, 65535))
+    p1 = p1 + int.band(int.bshr(a11, 16), 15)
+    p2 = p2 + int.band(int.bshr(a12, 16), 15)
+    p3 = p3 + int.band(int.bshr(a13, 16), 15)
+    p4 = p4 + int.band(int.bshr(a14, 16), 15)
+    w1 = int.wrap_mul(w1, int.bshr_logical(a11, 20))
+    w2 = int.wrap_mul(w2, int.bshr_logical(a12, 20))
+    w3 = int.wrap_mul(w3, int.bshr_logical(a13, 20))
+    w4 = int.wrap_mul(w4, int.bshr_logical(a14, 20))
+    let a21 = bytes.get_u32_le(x2, int.bshl(int.bshr_logical(w1, 53), 2)) ?? 0
+    let a22 = bytes.get_u32_le(x2, int.bshl(int.bshr_logical(w2, 53), 2)) ?? 0
+    let a23 = bytes.get_u32_le(x2, int.bshl(int.bshr_logical(w3, 53), 2)) ?? 0
+    let a24 = bytes.get_u32_le(x2, int.bshl(int.bshr_logical(w4, 53), 2)) ?? 0
+    bytes.put_u16_le(dst, p1, int.band(a21, 65535))
+    bytes.put_u16_le(dst, p2, int.band(a22, 65535))
+    bytes.put_u16_le(dst, p3, int.band(a23, 65535))
+    bytes.put_u16_le(dst, p4, int.band(a24, 65535))
+    p1 = p1 + int.band(int.bshr(a21, 16), 15)
+    p2 = p2 + int.band(int.bshr(a22, 16), 15)
+    p3 = p3 + int.band(int.bshr(a23, 16), 15)
+    p4 = p4 + int.band(int.bshr(a24, 16), 15)
+    w1 = int.wrap_mul(w1, int.bshr_logical(a21, 20))
+    w2 = int.wrap_mul(w2, int.bshr_logical(a22, 20))
+    w3 = int.wrap_mul(w3, int.bshr_logical(a23, 20))
+    w4 = int.wrap_mul(w4, int.bshr_logical(a24, 20))
+    let a31 = bytes.get_u32_le(x2, int.bshl(int.bshr_logical(w1, 53), 2)) ?? 0
+    let a32 = bytes.get_u32_le(x2, int.bshl(int.bshr_logical(w2, 53), 2)) ?? 0
+    let a33 = bytes.get_u32_le(x2, int.bshl(int.bshr_logical(w3, 53), 2)) ?? 0
+    let a34 = bytes.get_u32_le(x2, int.bshl(int.bshr_logical(w4, 53), 2)) ?? 0
+    bytes.put_u16_le(dst, p1, int.band(a31, 65535))
+    bytes.put_u16_le(dst, p2, int.band(a32, 65535))
+    bytes.put_u16_le(dst, p3, int.band(a33, 65535))
+    bytes.put_u16_le(dst, p4, int.band(a34, 65535))
+    p1 = p1 + int.band(int.bshr(a31, 16), 15)
+    p2 = p2 + int.band(int.bshr(a32, 16), 15)
+    p3 = p3 + int.band(int.bshr(a33, 16), 15)
+    p4 = p4 + int.band(int.bshr(a34, 16), 15)
+    w1 = int.wrap_mul(w1, int.bshr_logical(a31, 20))
+    w2 = int.wrap_mul(w2, int.bshr_logical(a32, 20))
+    w3 = int.wrap_mul(w3, int.bshr_logical(a33, 20))
+    w4 = int.wrap_mul(w4, int.bshr_logical(a34, 20))
+    let a41 = bytes.get_u32_le(x2, int.bshl(int.bshr_logical(w1, 53), 2)) ?? 0
+    let a42 = bytes.get_u32_le(x2, int.bshl(int.bshr_logical(w2, 53), 2)) ?? 0
+    let a43 = bytes.get_u32_le(x2, int.bshl(int.bshr_logical(w3, 53), 2)) ?? 0
+    let a44 = bytes.get_u32_le(x2, int.bshl(int.bshr_logical(w4, 53), 2)) ?? 0
+    bytes.put_u16_le(dst, p1, int.band(a41, 65535))
+    bytes.put_u16_le(dst, p2, int.band(a42, 65535))
+    bytes.put_u16_le(dst, p3, int.band(a43, 65535))
+    bytes.put_u16_le(dst, p4, int.band(a44, 65535))
+    p1 = p1 + int.band(int.bshr(a41, 16), 15)
+    p2 = p2 + int.band(int.bshr(a42, 16), 15)
+    p3 = p3 + int.band(int.bshr(a43, 16), 15)
+    p4 = p4 + int.band(int.bshr(a44, 16), 15)
+    w1 = int.wrap_mul(w1, int.bshr_logical(a41, 20))
+    w2 = int.wrap_mul(w2, int.bshr_logical(a42, 20))
+    w3 = int.wrap_mul(w3, int.bshr_logical(a43, 20))
+    w4 = int.wrap_mul(w4, int.bshr_logical(a44, 20))
+    k1 = k1 + int.count_trailing_zeros(w1)
+    k2 = k2 + int.count_trailing_zeros(w2)
+    k3 = k3 + int.count_trailing_zeros(w3)
+    k4 = k4 + int.count_trailing_zeros(w4)
+    n1 = n1 - int.bshr(k1, 3)
+    n2 = n2 - int.bshr(k2, 3)
+    n3 = n3 - int.bshr(k3, 3)
+    n4 = n4 - int.bshr(k4, 3)
+    k1 = int.band(k1, 7)
+    k2 = int.band(k2, 7)
+    k3 = int.band(k3, 7)
+    k4 = int.band(k4, 7)
+    slack = int.bor(
+      int.bor(int.bor(f1 - p1, f2 - p2), int.bor(f3 - p3, f4 - p4)),
+      int.bor(int.bor(n1 - 16, n2 - 16), int.bor(n3 - 16, n4 - 16)),
+    )
+  }
+  bytes.put_i64_le(st, 0, n1)
+  bytes.put_i64_le(st, 8, n2)
+  bytes.put_i64_le(st, 16, n3)
+  bytes.put_i64_le(st, 24, n4)
+  bytes.put_i64_le(st, 32, k1)
+  bytes.put_i64_le(st, 40, k2)
+  bytes.put_i64_le(st, 48, k3)
+  bytes.put_i64_le(st, 56, k4)
+  bytes.put_i64_le(st, 64, p1)
+  bytes.put_i64_le(st, 72, p2)
+  bytes.put_i64_le(st, 80, p3)
+  bytes.put_i64_le(st, 88, p4)
+}
+
+local fn huf_four(src: Bytes, d1: Int, d2: Int, d3: Int, d4: Int, dend: Int, mut dst: Bytes, seg: Int, total: Int, x2: Bytes, huf: Bytes, hbits: Int) -> Bool = {
+  let q1 = stream_bits(src, d1, d2 - d1)
+  let q2 = stream_bits(src, d2, d3 - d2)
+  let q3 = stream_bits(src, d3, d4 - d3)
+  let q4 = stream_bits(src, d4, dend - d4)
+  if q1 < 0 or q2 < 0 or q3 < 0 or q4 < 0 then false
+  else {
+    var n1 = int.bshr(q1 + 7, 3)
+    var n2 = int.bshr(q2 + 7, 3)
+    var n3 = int.bshr(q3 + 7, 3)
+    var n4 = int.bshr(q4 + 7, 3)
+    var k1 = n1 * 8 - q1
+    var k2 = n2 * 8 - q2
+    var k3 = n3 * 8 - q3
+    var k4 = n4 * 8 - q4
+    var st = bytes.zeros(96)
+    bytes.put_i64_le(st, 0, n1)
+    bytes.put_i64_le(st, 8, n2)
+    bytes.put_i64_le(st, 16, n3)
+    bytes.put_i64_le(st, 24, n4)
+    bytes.put_i64_le(st, 32, k1)
+    bytes.put_i64_le(st, 40, k2)
+    bytes.put_i64_le(st, 48, k3)
+    bytes.put_i64_le(st, 56, k4)
+    huf_rounds(src, d1, d2, d3, d4, dst, seg, total, x2, st)
+    n1 = bytes.get_i64_le(st, 0) ?? 0
+    n2 = bytes.get_i64_le(st, 8) ?? 0
+    n3 = bytes.get_i64_le(st, 16) ?? 0
+    n4 = bytes.get_i64_le(st, 24) ?? 0
+    k1 = bytes.get_i64_le(st, 32) ?? 0
+    k2 = bytes.get_i64_le(st, 40) ?? 0
+    k3 = bytes.get_i64_le(st, 48) ?? 0
+    k4 = bytes.get_i64_le(st, 56) ?? 0
+    let p1 = bytes.get_i64_le(st, 64) ?? 0
+    let p2 = bytes.get_i64_le(st, 72) ?? 0
+    let p3 = bytes.get_i64_le(st, 80) ?? 0
+    let p4 = bytes.get_i64_le(st, 88) ?? 0
+    let r1 = huf_run(src, d1, dst, p1, seg, huf, hbits, n1 * 8 - k1)
+    let r2 = huf_run(src, d2, dst, p2, 2 * seg, huf, hbits, n2 * 8 - k2)
+    let r3 = huf_run(src, d3, dst, p3, 3 * seg, huf, hbits, n3 * 8 - k3)
+    let r4 = huf_run(src, d4, dst, p4, total, huf, hbits, n4 * 8 - k4)
+    r1 == 0 and r2 == 0 and r3 == 0 and r4 == 0
+  }
+}
+
+local fn set_table(mut st: State, kind: Int, at: Int, log: Int) -> Unit =
+  if kind == 0 then {
+    st.ll_at = at
+    st.ll_log = log
+  } else if kind == 1 then {
+    st.of_at = at
+    st.of_log = log
+  } else {
+    st.ml_at = at
+    st.ml_log = log
+  }
+
+local fn table_log(st: State, kind: Int) -> Int = if kind == 0 then st.ll_log
+else if kind == 1 then st.of_log
+else st.ml_log
+
+local fn prepare(src: Bytes, tp: Int, fin: Int, mode: Int, kind: Int, mut st: State, mut tab: Bytes, mut wk: Bytes) -> Int =
+  if mode == 0 then {
+    set_table(st, kind, (3 + kind) * REGION, default_log(kind))
+    0
+  } else if mode == 1 then {
+    guard tp < fin else -16
+    let sym = bytes.get(src, tp) ?? 0
+    guard sym <= max_symbol(kind) else -17
+    bytes.put_i64_le(
+      tab,
+      kind * REGION,
+      code_entry(kind, sym) + 17179869184 + int.bshl(int.bshr(kind * REGION, 3), 51),
+    )
+    set_table(st, kind, kind * REGION, 0)
+    1
+  } else if mode == 2 then {
+    let nc = read_counts(src, tp, fin, max_symbol(kind), max_log(kind), wk)
+    guard nc >= 0 else nc
+    let log = int.bshr(nc, 32)
+    let built = build_table(wk, int.band(int.bshr(nc, 16), 65535), log, kind, tab, kind * REGION)
+    guard built >= 0 else built
+    set_table(st, kind, kind * REGION, log)
+    int.band(nc, 65535)
+  } else {
+    guard table_log(st, kind) >= 0 else -18
+    0
+  }
+
+local fn fast_sequences(src: Bytes, sb: Int, tab: Bytes, lits: Bytes, lit_end: Int, mut out: Bytes, limit: Int, frame_start: Int, window: Int, mut q: Cursor) -> Unit = {
+  let floor = sb + 8
+  var pos = q.pos
+  var bc = q.bc
+  var sl = q.sl
+  var so = q.so
+  var sm = q.sm
+  var rep0 = q.rep0
+  var rep1 = q.rep1
+  var rep2 = q.rep2
+  var op = q.op
+  var lp = q.lp
+  var left = q.left
+  while left > 1 {
+    if pos < floor then break
+    else ()
+    let cont = bytes.get_i64_le(src, pos - 8) ?? 0
+    let le = bytes.get_i64_le(tab, sl) ?? 0
+    let oe = bytes.get_i64_le(tab, so) ?? 0
+    let me = bytes.get_i64_le(tab, sm) ?? 0
+    let x0 = int.bor(int.bshl(cont, bc), 1)
+    let ob = int.band(oe, 4294967295)
+    let ofv = ob + int.bshr_logical(int.wrap_mul(int.bshr_logical(x0, 32), ob), 32)
+    let x1 = int.wrap_mul(x0, ob)
+    let mmx = int.band(int.bshr(me, 17), 131071)
+    let ml = int.band(me, 131071) + int.bshr_logical(
+      int.wrap_mul(int.bshr_logical(x1, 32), mmx),
+      32,
+    )
+    let x2 = int.wrap_mul(x1, mmx)
+    let lmx = int.band(int.bshr(le, 17), 131071)
+    let ll = int.band(le, 131071) + int.bshr_logical(
+      int.wrap_mul(int.bshr_logical(x2, 32), lmx),
+      32,
+    )
+    let x3 = int.wrap_mul(x2, lmx)
+    let lms = int.band(int.bshr(le, 34), 1023)
+    let nsl = int.bshl(
+      int.bshr(le, 51) + int.bshr_logical(int.wrap_mul(int.bshr_logical(x3, 32), lms), 32),
+      3,
+    )
+    let x4 = int.wrap_mul(x3, lms)
+    let mms = int.band(int.bshr(me, 34), 1023)
+    let nsm = int.bshl(
+      int.bshr(me, 51) + int.bshr_logical(int.wrap_mul(int.bshr_logical(x4, 32), mms), 32),
+      3,
+    )
+    let x5 = int.wrap_mul(x4, mms)
+    let oms = int.band(int.bshr(oe, 34), 1023)
+    let nso = int.bshl(
+      int.bshr(oe, 51) + int.bshr_logical(int.wrap_mul(int.bshr_logical(x5, 32), oms), 32),
+      3,
+    )
+    let used = bc + int.count_trailing_zeros(int.wrap_mul(x5, oms))
+    if used > 63 then break
+    else ()
+    let lend = op + ll
+    let mend = lend + ml
+    if lp + ll > lit_end then break
+    else ()
+    if mend > limit then break
+    else ()
+    var offset = ofv - 3
+    var idx = 0
+    if ofv <= 3 then {
+      idx = if ll == 0 then ofv + 1 else ofv
+      offset = if idx == 1 then rep0
+      else if idx == 2 then rep1
+      else if idx == 3 then rep2 else rep0 - 1
+      if offset < 1 then break
+      else ()
+    } else ()
+    if offset > lend - frame_start then break
+    else ()
+    if offset > window then break
+    else ()
+    if idx != 1 then {
+      if idx != 2 then {
+        rep2 = rep1
+      } else ()
+      rep1 = rep0
+      rep0 = offset
+    } else ()
+    sl = nsl
+    sm = nsm
+    so = nso
+    pos = pos - int.bshr(used, 3)
+    bc = int.band(used, 7)
+    bytes.copy_from(out, lits, op, lp, 16)
+    if ll > 16 then {
+      var ld = op + 16
+      var ls = lp + 16
+      while ld < lend {
+        bytes.copy_from(out, lits, ld, ls, 16)
+        ld = ld + 16
+        ls = ls + 16
+      }
+    } else ()
+    let mpos = lend - rep0
+    if rep0 >= 16 then {
+      bytes.copy_within(out, mpos, mpos + 16, lend)
+      if ml > 16 then {
+        var d = lend + 16
+        var s = mpos + 16
+        while d < mend {
+          bytes.copy_within(out, s, s + 16, d)
+          s = s + 16
+          d = d + 16
+        }
+      } else ()
+    } else if rep0 >= 8 then {
+      bytes.put_i64_le(out, lend, bytes.get_i64_le(out, mpos) ?? 0)
+      bytes.put_i64_le(out, lend + 8, bytes.get_i64_le(out, mpos + 8) ?? 0)
+      if ml > 16 then {
+        var d = lend + 16
+        var s = mpos + 16
+        while d < mend {
+          bytes.put_i64_le(out, d, bytes.get_i64_le(out, s) ?? 0)
+          bytes.put_i64_le(out, d + 8, bytes.get_i64_le(out, s + 8) ?? 0)
+          s = s + 16
+          d = d + 16
+        }
+      } else ()
+    } else {
+      var d = lend
+      let head = if mend < lend + 8 then mend else lend + 8
+      while d < head {
+        bytes.put_u8(out, d, bytes.get(out, d - rep0) ?? 0)
+        d = d + 1
+      }
+      let far = rep0 * ((rep0 + 7) / rep0)
+      while d < mend {
+        bytes.put_i64_le(out, d, bytes.get_i64_le(out, d - far) ?? 0)
+        d = d + 8
+      }
+    }
+    op = mend
+    lp = lp + ll
+    left = left - 1
+  }
+  q.pos = pos
+  q.bc = bc
+  q.sl = sl
+  q.so = so
+  q.sm = sm
+  q.rep0 = rep0
+  q.rep1 = rep1
+  q.rep2 = rep2
+  q.op = op
+  q.lp = lp
+  q.left = left
+}
+
+local fn slow_sequence(src: Bytes, sb: Int, tab: Bytes, lits: Bytes, lit_end: Int, mut out: Bytes, limit: Int, frame_start: Int, window: Int, mut q: Cursor) -> Int = {
+  var len = q.pos - sb
+  var bc = q.bc
+  let le = bytes.get_i64_le(tab, q.sl) ?? 0
+  let oe = bytes.get_i64_le(tab, q.so) ?? 0
+  let me = bytes.get_i64_le(tab, q.sm) ?? 0
+  let ofn = entry_bits(oe)
+  let ofx = 63 - int.count_leading_zeros(int.band(oe, LOW32))
+  let mlx = entry_extra(me)
+  let llx = entry_extra(le)
+  let lln = entry_bits(le)
+  let mln = entry_bits(me)
+  let ofm = int.band(oe, LOW32) - 1
+  let b1 = int.bshl(load_end(src, sb, len), bc)
+  let ofv = ofm + 1 + int.band(int.bshr(b1, 64 - ofx), ofm)
+  bc = bc + ofx
+  len = len - int.bshr(bc, 3)
+  bc = int.band(bc, 7)
+  guard len * 8 >= bc else -28
+  let b2 = int.bshl(load_end(src, sb, len), bc)
+  let ml = int.band(me, 131071) + int.band(int.bshr(b2, 64 - mlx), entry_extra_mask(me))
+  let ll = int.band(le, 131071) + int.band(int.bshr(b2, 64 - mlx - llx), entry_extra_mask(le))
+  bc = bc + mlx + llx
+  len = len - int.bshr(bc, 3)
+  bc = int.band(bc, 7)
+  guard len * 8 >= bc else -28
+  if q.left > 1 then {
+    let b3 = int.bshl(load_end(src, sb, len), bc)
+    q.sl = entry_next(le) + int.bshl(int.band(int.bshr(b3, 64 - lln), entry_mask(le)), 3)
+    q.sm = entry_next(me) + int.bshl(int.band(int.bshr(b3, 64 - lln - mln), entry_mask(me)), 3)
+    q.so = entry_next(oe) + int.bshl(
+      int.band(int.bshr(b3, 64 - lln - mln - ofn), entry_mask(oe)),
+      3,
+    )
+    bc = bc + lln + mln + ofn
+    len = len - int.bshr(bc, 3)
+    bc = int.band(bc, 7)
+  } else ()
+  guard len * 8 >= bc else -28
+  q.pos = sb + len
+  q.bc = bc
+  var offset = ofv - 3
+  if ofv > 3 then {
+    q.rep2 = q.rep1
+    q.rep1 = q.rep0
+  } else {
+    let idx = if ll == 0 then ofv + 1 else ofv
+    if idx == 1 then {
+      offset = q.rep0
+    } else if idx == 2 then {
+      offset = q.rep1
+      q.rep1 = q.rep0
+    } else if idx == 3 then {
+      offset = q.rep2
+      q.rep2 = q.rep1
+      q.rep1 = q.rep0
+    } else {
+      offset = q.rep0 - 1
+      q.rep2 = q.rep1
+      q.rep1 = q.rep0
+    }
+  }
+  guard offset > 0 else -29
+  q.rep0 = offset
+  let op = q.op
+  let lp = q.lp
+  let lend = op + ll
+  guard lp + ll <= lit_end and lend + ml <= limit else -30
+  guard offset <= lend - frame_start and offset <= window else -31
+  bytes.copy_from(out, lits, op, lp, ll)
+  let mpos = lend - offset
+  if offset >= ml then bytes.copy_within(out, mpos, mpos + ml, lend)
+  else {
+    var have = offset
+    var d = lend
+    var rest = ml
+    while rest > 0 {
+      let n = if have < rest then have else rest
+      bytes.copy_within(out, mpos, mpos + n, d)
+      d = d + n
+      rest = rest - n
+      have = have + n
+    }
+  }
+  q.op = lend + ml
+  q.lp = lp + ll
+  q.left = q.left - 1
+  0
+}
+
+local fn run_sequences(src: Bytes, sb: Int, slen: Int, nseq: Int, tab: Bytes, mut st: State, lits: Bytes, lit_at: Int, lit_len: Int, mut out: Bytes, op0: Int, frame_start: Int, window: Int, limit: Int) -> Int = {
+  guard slen > 0 else -26
+  let lastb = bytes.get(src, sb + slen - 1) ?? 0
+  guard lastb != 0 else -27
+  let skip = 8 - high_bit(lastb)
+  let len0 = if skip == 8 then slen - 1 else slen
+  let bc0 = if skip == 8 then 0 else skip
+  let t1 = st.ll_log
+  let t2 = t1 + st.of_log
+  let t3 = t2 + st.ml_log
+  let first = int.bshl(load_end(src, sb, len0), bc0)
+  let bc1 = bc0 + t3
+  let len1 = len0 - int.bshr(bc1, 3)
+  guard len1 * 8 >= int.band(bc1, 7) else -28
+  let lit_end = lit_at + lit_len
+  var q = Cursor {
+    pos: sb + len1,
+    bc: int.band(bc1, 7),
+    sl: st.ll_at + int.bshl(int.band(int.bshr(first, 64 - t1), int.bshl(1, st.ll_log) - 1), 3),
+    so: st.of_at + int.bshl(int.band(int.bshr(first, 64 - t2), int.bshl(1, st.of_log) - 1), 3),
+    sm: st.ml_at + int.bshl(int.band(int.bshr(first, 64 - t3), int.bshl(1, st.ml_log) - 1), 3),
+    rep0: st.rep0,
+    rep1: st.rep1,
+    rep2: st.rep2,
+    op: op0,
+    lp: lit_at,
+    left: nseq,
+  }
+  var status = 0
+  while q.left > 0 and status == 0 {
+    fast_sequences(src, sb, tab, lits, lit_end, out, limit, frame_start, window, q)
+    if q.left > 0 then {
+      status = slow_sequence(src, sb, tab, lits, lit_end, out, limit, frame_start, window, q)
+    } else ()
+  }
+  guard status == 0 else status
+  guard (q.pos - sb) * 8 == q.bc else -32
+  let tail = lit_end - q.lp
+  guard q.op + tail <= limit else -33
+  bytes.copy_from(out, lits, q.op, q.lp, tail)
+  st.rep0 = q.rep0
+  st.rep1 = q.rep1
+  st.rep2 = q.rep2
+  q.op + tail
+}
+
+local fn fill_run(mut out: Bytes, at: Int, n: Int, byte: Int) -> Unit = {
+  let pattern = int.wrap_mul(byte, 72340172838076673)
+  var p = at
+  let stop = at + n
+  while p < stop {
+    bytes.put_i64_le(out, p, pattern)
+    p = p + 8
+  }
+}
+
+local fn plain_literals(src: Bytes, pos: Int, fin: Int, head: Int, mut lit: Bytes, mut st: State) -> Int = {
+  let format = int.band(int.bshr(head, 2), 3)
+  let hl = if format == 1 then 2
+  else if format == 3 then 3 else 1
+  let regen = if format == 1 then int.band(int.bshr(head, 4), 4095)
+  else if format == 3 then int.band(int.bshr(head, 4), 1048575)
+  else int.band(int.bshr(head, 3), 31)
+  guard regen <= BLOCK_MAX else -19
+  st.lit_len = regen
+  if int.band(head, 3) == 0 then {
+    guard pos + hl + regen <= fin else -20
+    if pos + hl + regen + 16 <= bytes.len(src) then {
+      st.lit_raw = true
+      st.lit_at = pos + hl
+    } else {
+      bytes.copy_from(lit, src, 0, pos + hl, regen)
+      st.lit_raw = false
+      st.lit_at = 0
+    }
+    hl + regen
+  } else {
+    guard pos + hl < fin else -21
+    fill_run(lit, 0, regen, bytes.get(src, pos + hl) ?? 0)
+    st.lit_raw = false
+    st.lit_at = 0
+    hl + 1
+  }
+}
+
+local fn four_wide(src: Bytes, d1: Int, d2: Int, d3: Int, d4: Int, cend: Int, mut lit: Bytes, seg: Int, regen: Int, mut st: State, huf: Bytes, mut x2: Bytes) -> Bool = {
+  if not st.x2_ready then {
+    build_x2(huf, st.huf_bits, x2)
+    st.x2_ready = true
+  } else ()
+  huf_four(src, d1, d2, d3, d4, cend, lit, seg, regen, x2, huf, st.huf_bits)
+}
+
+local fn four_narrow(src: Bytes, d1: Int, d2: Int, d3: Int, d4: Int, cend: Int, mut lit: Bytes, seg: Int, regen: Int, huf: Bytes, hbits: Int) -> Bool = {
+  let r1 = huf_run(src, d1, lit, 0, seg, huf, hbits, stream_bits(src, d1, d2 - d1))
+  let r2 = huf_run(src, d2, lit, seg, 2 * seg, huf, hbits, stream_bits(src, d2, d3 - d2))
+  let r3 = huf_run(src, d3, lit, 2 * seg, 3 * seg, huf, hbits, stream_bits(src, d3, d4 - d3))
+  let r4 = huf_run(src, d4, lit, 3 * seg, regen, huf, hbits, stream_bits(src, d4, cend - d4))
+  r1 == 0 and r2 == 0 and r3 == 0 and r4 == 0
+}
+
+local fn four_streams(src: Bytes, hp: Int, cend: Int, regen: Int, mut st: State, huf: Bytes, mut x2: Bytes, mut lit: Bytes) -> Bool = {
+  let d1 = hp + 6
+  let d2 = d1 + (bytes.get_u16_le(src, hp) ?? 0)
+  let d3 = d2 + (bytes.get_u16_le(src, hp + 2) ?? 0)
+  let d4 = d3 + (bytes.get_u16_le(src, hp + 4) ?? 0)
+  let seg = int.bshr(regen + 3, 2)
+  if cend - hp < 10 or regen < 6 or d4 >= cend then false
+  else if regen >= 2048 then four_wide(src, d1, d2, d3, d4, cend, lit, seg, regen, st, huf, x2)
+  else four_narrow(src, d1, d2, d3, d4, cend, lit, seg, regen, huf, st.huf_bits)
+}
+
+local fn new_huffman(src: Bytes, hp: Int, cend: Int, mut st: State, mut tab: Bytes, mut huf: Bytes, mut wk: Bytes) -> Int = {
+  let hh = read_huffman(src, hp, cend, wk, tab, huf)
+  guard hh >= 0 else hh
+  st.huf_bits = int.bshr(hh, 16)
+  st.x2_ready = false
+  int.band(hh, 65535)
+}
+
+local fn huffman_literals(src: Bytes, pos: Int, fin: Int, head: Int, mut st: State, mut tab: Bytes, mut huf: Bytes, mut x2: Bytes, mut lit: Bytes, mut wk: Bytes) -> Int = {
+  let format = int.band(int.bshr(head, 2), 3)
+  let hl = if format == 2 then 4
+  else if format == 3 then 5 else 3
+  let regen = if format == 2 then int.band(int.bshr(head, 4), 16383)
+  else if format == 3 then int.band(int.bshr(head, 4), 262143)
+  else int.band(int.bshr(head, 4), 1023)
+  let csize = if format == 2 then int.band(int.bshr(head, 18), 16383)
+  else if format == 3 then int.band(int.bshr(head, 22), 262143)
+  else int.band(int.bshr(head, 14), 1023)
+  guard regen <= BLOCK_MAX else -19
+  guard regen > 0 else -22
+  guard pos + hl + csize <= fin else -23
+  let cend = pos + hl + csize
+  let table_bytes = if int.band(head, 3) == 2 then new_huffman(
+    src,
+    pos + hl,
+    cend,
+    st,
+    tab,
+    huf,
+    wk,
+  )
+  else 0
+  guard table_bytes >= 0 else table_bytes
+  guard st.huf_bits > 0 else -24
+  let hp = pos + hl + table_bytes
+  let hbits = st.huf_bits
+  let good = if format == 0 then huf_run(
+    src,
+    hp,
+    lit,
+    0,
+    regen,
+    huf,
+    hbits,
+    stream_bits(src, hp, cend - hp),
+  ) == 0
+  else four_streams(src, hp, cend, regen, st, huf, x2, lit)
+  guard good else -25
+  st.lit_raw = false
+  st.lit_at = 0
+  st.lit_len = regen
+  hl + csize
+}
+
+local fn sequence_tables(src: Bytes, t0: Int, fin: Int, modes: Int, mut st: State, mut tab: Bytes, mut wk: Bytes) -> Int = {
+  let a = prepare(src, t0, fin, int.bshr(modes, 6), 0, st, tab, wk)
+  guard a >= 0 else a
+  let b = prepare(src, t0 + a, fin, int.band(int.bshr(modes, 4), 3), 1, st, tab, wk)
+  guard b >= 0 else b
+  let c = prepare(src, t0 + a + b, fin, int.band(int.bshr(modes, 2), 3), 2, st, tab, wk)
+  guard c >= 0 else c
+  t0 + a + b + c
+}
+
+local fn copy_literals(mut out: Bytes, src: Bytes, lit: Bytes, raw: Bool, at: Int, n: Int, op: Int) -> Unit =
+  if raw then bytes.copy_from(out, src, op, at, n)
+  else bytes.copy_from(out, lit, op, at, n)
+
+local fn execute(src: Bytes, t3: Int, fin: Int, nseq: Int, tab: Bytes, mut st: State, lit: Bytes, raw: Bool, at: Int, n: Int, mut out: Bytes, op: Int, frame_start: Int, window: Int, limit: Int) -> Int =
+  if raw then run_sequences(
+    src,
+    t3,
+    fin - t3,
+    nseq,
+    tab,
+    st,
+    src,
+    at,
+    n,
+    out,
+    op,
+    frame_start,
+    window,
+    limit,
+  )
+  else run_sequences(
+    src,
+    t3,
+    fin - t3,
+    nseq,
+    tab,
+    st,
+    lit,
+    at,
+    n,
+    out,
+    op,
+    frame_start,
+    window,
+    limit,
+  )
+
+local fn compressed_block(src: Bytes, pos: Int, fin: Int, mut out: Bytes, op: Int, frame_start: Int, window: Int, limit: Int, mut st: State, mut tab: Bytes, mut huf: Bytes, mut x2: Bytes, mut lit: Bytes, mut wk: Bytes) -> Int = {
+  guard pos < fin else -34
+  let head = (bytes.get(src, pos) ?? 0) + int.bshl(bytes.get(src, pos + 1) ?? 0, 8) + int.bshl(
+    bytes.get(src, pos + 2) ?? 0,
+    16,
+  ) + int.bshl(bytes.get(src, pos + 3) ?? 0, 24) + int.bshl(bytes.get(src, pos + 4) ?? 0, 32)
+  let size = if int.band(head, 3) < 2 then plain_literals(src, pos, fin, head, lit, st)
+  else huffman_literals(src, pos, fin, head, st, tab, huf, x2, lit, wk)
+  guard size >= 0 else size
+  let raw = st.lit_raw
+  let at = st.lit_at
+  let n = st.lit_len
+  let sp = pos + size
+  guard sp < fin else -35
+  let n0 = bytes.get(src, sp) ?? 0
+  let hlen = if n0 < 128 then 1
+  else if n0 < 255 then 2 else 3
+  guard sp + hlen <= fin else -36
+  let nseq = if n0 < 128 then n0
+  else if n0 < 255 then int.bshl(n0 - 128, 8) + (bytes.get(src, sp + 1) ?? 0)
+  else (bytes.get(src, sp + 1) ?? 0) + int.bshl(bytes.get(src, sp + 2) ?? 0, 8) + 32512
+  if nseq == 0 then {
+    guard sp + hlen == fin else -37
+    guard op + n <= limit else -33
+    copy_literals(out, src, lit, raw, at, n, op)
+    op + n
+  } else {
+    guard sp + hlen < fin else -36
+    let modes = bytes.get(src, sp + hlen) ?? 0
+    guard int.band(modes, 3) == 0 else -38
+    let t3 = sequence_tables(src, sp + hlen + 1, fin, modes, st, tab, wk)
+    guard t3 >= 0 else t3
+    execute(src, t3, fin, nseq, tab, st, lit, raw, at, n, out, op, frame_start, window, limit)
+  }
+}
+
+local fn fault_text(code: Int) -> String = match 0 - code {
+  1 => "zstd: truncated FSE table",
+  2 => "zstd: FSE accuracy log too large",
+  3 => "zstd: FSE table has too many symbols",
+  4 => "zstd: FSE distribution does not sum to the table size",
+  5 => "zstd: FSE distribution does not fill the table",
+  6 => "zstd: bad Huffman weight stream",
+  7 => "zstd: Huffman weight stream too short",
+  8 => "zstd: too many Huffman weights",
+  9 => "zstd: truncated Huffman table",
+  10 => "zstd: truncated Huffman weights",
+  11 => "zstd: Huffman weight too large",
+  12 => "zstd: empty Huffman table",
+  13 => "zstd: Huffman code too long",
+  14 => "zstd: Huffman weights do not complete a power of two",
+  15 => "zstd: Huffman table is not a complete code",
+  16 => "zstd: truncated RLE table",
+  17 => "zstd: RLE symbol out of range",
+  18 => "zstd: no table to repeat",
+  19 => "zstd: literals larger than a block",
+  20 => "zstd: truncated raw literals",
+  21 => "zstd: truncated RLE literals",
+  22 => "zstd: empty compressed literals",
+  23 => "zstd: truncated compressed literals",
+  24 => "zstd: no Huffman table to reuse",
+  25 => "zstd: bad Huffman streams",
+  26 => "zstd: empty sequence stream",
+  27 => "zstd: bad sequence stream end",
+  28 => "zstd: sequence stream too short",
+  29 => "zstd: zero offset",
+  30 => "zstd: sequence overruns its block",
+  31 => "zstd: offset reaches before the window",
+  32 => "zstd: sequence stream has bits left over",
+  33 => "zstd: literals overrun their block",
+  34 => "zstd: empty compressed block",
+  35 => "zstd: missing sequences section",
+  36 => "zstd: truncated sequences header",
+  37 => "zstd: bytes after an empty sequences section",
+  _ => "zstd: reserved sequence mode bits set",
+}
+
+local fn reserve(mut out: Bytes, need: Int, used: Int) -> Unit = {
+  let short = need - bytes.len(out)
+  if short > 0 and short <= 64 and used == 0 then {
+    var k = 0
+    while k < short {
+      bytes.push(out, 0)
+      k = k + 1
+    }
+  } else if short > 0 then {
+    let doubled = 2 * bytes.len(out)
+    var bigger = bytes.zeros(if used > 0 and doubled > need then doubled else need)
+    bytes.copy_from(bigger, out, 0, 0, used)
+    out = bigger
+  } else ()
+}
+
+local fn frame_head(src: Bytes, pos: Int, rest: Int) -> Head! = {
+  let n = bytes.len(src)
+  guard pos + 6 <= n else err("zstd: truncated frame header")
+  let descriptor = bytes.get(src, pos + 4) ?? 0
+  let fcs_flag = int.bshr(descriptor, 6)
+  let single = int.band(int.bshr(descriptor, 5), 1)
+  let checksum = int.band(int.bshr(descriptor, 2), 1)
+  let dict_flag = int.band(descriptor, 3)
+  guard int.band(descriptor, 8) == 0 else err("zstd: reserved frame header bit set")
+  var hp = pos + 5
+  var window = 0
+  if single == 0 then {
+    let wd = bytes.get(src, hp) ?? 0
+    let wbase = int.bshl(1, 10 + int.bshr(wd, 3))
+    window = wbase + int.bshr(wbase, 3) * int.band(wd, 7)
+    hp = hp + 1
+  } else ()
+  let dict_bytes = if dict_flag == 3 then 4 else dict_flag
+  let fcs_bytes = if fcs_flag == 0 then single else int.bshl(1, fcs_flag)
+  guard hp + dict_bytes + fcs_bytes <= n else err("zstd: truncated frame header")
+  var dict_id = 0
+  var i = 0
+  while i < dict_bytes {
+    dict_id = dict_id + int.bshl(bytes.get(src, hp + i) ?? 0, 8 * i)
+    i = i + 1
+  }
+  guard dict_id == 0 else err("zstd: the frame needs a dictionary")
+  hp = hp + dict_bytes
+  let fcs = match fcs_bytes {
+    1 => bytes.get(src, hp) ?? 0,
+    2 => (bytes.get_u16_le(src, hp) ?? 0) + 256,
+    4 => bytes.get_u32_le(src, hp) ?? 0,
+    8 => bytes.get_i64_le(src, hp) ?? 0,
+    _ => -1,
+  }
+  guard fcs_bytes == 0 or fcs >= 0 else err("zstd: content size out of range")
+  hp = hp + fcs_bytes
+  if single == 1 then {
+    window = fcs
+  } else ()
+  guard window <= 2147483648 else err("zstd: window too large")
+  guard fcs <= (rest - (hp - pos)) * 32768 + BLOCK_MAX else err("zstd: content size larger than the frame can hold")
+  ok(Head { at: hp, window: window, size: fcs, checksum: checksum })
+}
+
+local fn frame_reset(mut st: State) -> Unit = {
+  st.rep0 = 1
+  st.rep1 = 4
+  st.rep2 = 8
+  st.ll_log = -1
+  st.of_log = -1
+  st.ml_log = -1
+  st.huf_bits = 0
+  st.x2_ready = false
+}
+
+local fn frame_blocks(src: Bytes, head: Head, mut out: Bytes, op0: Int, mut st: State, mut tab: Bytes, mut huf: Bytes, mut x2: Bytes, mut lit: Bytes, mut wk: Bytes) -> FrameEnd! = {
+  let n = bytes.len(src)
+  let window = head.window
+  let fcs = head.size
+  let checksum = head.checksum
+  let block_max = if window < BLOCK_MAX then window else BLOCK_MAX
+  let content_end = op0 + fcs
+  if fcs >= 0 then reserve(out, content_end + SLACK, op0)
+  else ()
+  frame_reset(st)
+  var op = op0
+  var bp = head.at
+  var open = true
+  while open {
+    guard bp + 3 <= n else err("zstd: truncated block header")
+    let bh = (bytes.get(src, bp) ?? 0) + int.bshl(bytes.get(src, bp + 1) ?? 0, 8) + int.bshl(
+      bytes.get(src, bp + 2) ?? 0,
+      16,
+    )
+    open = int.band(bh, 1) == 0
+    let btype = int.band(int.bshr(bh, 1), 3)
+    let bsize = int.bshr(bh, 3)
+    bp = bp + 3
+    guard btype != 3 else err("zstd: reserved block type")
+    guard bsize <= block_max else err("zstd: block larger than the maximum")
+    let room = op + block_max
+    let limit = if fcs >= 0 and content_end < room then content_end else room
+    if fcs < 0 then reserve(out, limit + SLACK, op)
+    else ()
+    if btype == 0 then {
+      guard bp + bsize <= n else err("zstd: truncated raw block")
+      guard op + bsize <= limit else err("zstd: block overruns the content size")
+      bytes.copy_from(out, src, op, bp, bsize)
+      op = op + bsize
+      bp = bp + bsize
+    } else if btype == 1 then {
+      guard bp < n else err("zstd: truncated RLE block")
+      guard op + bsize <= limit else err("zstd: block overruns the content size")
+      fill_run(out, op, bsize, bytes.get(src, bp) ?? 0)
+      op = op + bsize
+      bp = bp + 1
+    } else {
+      guard bp + bsize <= n else err("zstd: truncated compressed block")
+      let next = compressed_block(
+        src,
+        bp,
+        bp + bsize,
+        out,
+        op,
+        op0,
+        window,
+        limit,
+        st,
+        tab,
+        huf,
+        x2,
+        lit,
+        wk,
+      )
+      guard next >= 0 else err(fault_text(next))
+      op = next
+      bp = bp + bsize
+    }
+  }
+  guard fcs < 0 or op == content_end else err("zstd: content size does not match the data")
+  if checksum == 1 then {
+    guard bp + 4 <= n else err("zstd: truncated checksum")
+    let want = bytes.get_u32_le(src, bp) ?? 0
+    guard int.band(xxh.xxh64(out, op0, op), LOW32) == want else err("zstd: checksum mismatch")
+    bp = bp + 4
+  } else ()
+  ok(FrameEnd { pos: bp, op: op })
+}
+
+local fn frame(src: Bytes, pos: Int, mut out: Bytes, op0: Int, mut st: State, mut tab: Bytes, mut huf: Bytes, mut x2: Bytes, mut lit: Bytes, mut wk: Bytes) -> FrameEnd! = match frame_head(
+  src,
+  pos,
+  bytes.len(src) - pos,
+) {
+  ok(head) => frame_blocks(src, head, out, op0, st, tab, huf, x2, lit, wk),
+  err(m) => err(m),
+}
+
+local fn widen(mut out: Bytes, used: Int, want: Int, most: Int) -> Unit = {
+  let doubled = 2 * bytes.len(out)
+  let capped = if doubled < most then doubled else most
+  var bigger = bytes.zeros(if capped < want then want else capped)
+  bytes.copy_from(bigger, out, 0, 0, used)
+  out = bigger
+}
+
+local fn frame_stream(src: Bytes, head: Head, mut out: Bytes, mut st: State, mut tab: Bytes, mut huf: Bytes, mut x2: Bytes, mut lit: Bytes, mut wk: Bytes, sink: (Bytes, Int, Int) -> Unit) -> FrameEnd! = {
+  let n = bytes.len(src)
+  let window = head.window
+  let fcs = head.size
+  let summing = head.checksum == 1
+  let block_max = if window < BLOCK_MAX then window else BLOCK_MAX
+  let span = window + block_max + STREAM_ROOM
+  let most = (if fcs >= 0 and fcs < span then fcs else span) + SLACK
+  frame_reset(st)
+  if summing then xxh.stream_start(wk, WK_SUM) else ()
+  var op = 0
+  var summed = 0
+  var done = 0
+  var bp = head.at
+  var open = true
+  while open {
+    guard bp + 3 <= n else err("zstd: truncated block header")
+    let bh = (bytes.get(src, bp) ?? 0) + int.bshl(bytes.get(src, bp + 1) ?? 0, 8) + int.bshl(
+      bytes.get(src, bp + 2) ?? 0,
+      16,
+    )
+    open = int.band(bh, 1) == 0
+    let btype = int.band(int.bshr(bh, 1), 3)
+    let bsize = int.bshr(bh, 3)
+    bp = bp + 3
+    guard btype != 3 else err("zstd: reserved block type")
+    guard bsize <= block_max else err("zstd: block larger than the maximum")
+    let left = fcs - done
+    let room = if fcs >= 0 and left < block_max then left else block_max
+    if op + room + SLACK > most then {
+      let keep = if window < op then window else op
+      let gone = op - keep
+      let shift = if summed < gone then summed else gone
+      bytes.copy_within(out, shift, op, 0)
+      op = op - shift
+      summed = summed - shift
+    } else ()
+    if op + room + SLACK > bytes.len(out) then widen(out, op, op + room + SLACK, most)
+    else ()
+    var next = op
+    if btype == 0 then {
+      guard bp + bsize <= n else err("zstd: truncated raw block")
+      guard bsize <= room else err("zstd: block overruns the content size")
+      bytes.copy_from(out, src, op, bp, bsize)
+      next = op + bsize
+      bp = bp + bsize
+    } else if btype == 1 then {
+      guard bp < n else err("zstd: truncated RLE block")
+      guard bsize <= room else err("zstd: block overruns the content size")
+      fill_run(out, op, bsize, bytes.get(src, bp) ?? 0)
+      next = op + bsize
+      bp = bp + 1
+    } else {
+      guard bp + bsize <= n else err("zstd: truncated compressed block")
+      next = compressed_block(
+        src,
+        bp,
+        bp + bsize,
+        out,
+        op,
+        0,
+        window,
+        op + room,
+        st,
+        tab,
+        huf,
+        x2,
+        lit,
+        wk,
+      )
+      guard next >= 0 else err(fault_text(next))
+      bp = bp + bsize
+    }
+    if next > op then sink(out, op, next)
+    else ()
+    summed = if summing then xxh.stream_stripes(wk, WK_SUM, out, summed, next)
+    else next
+    done = done + next - op
+    op = next
+  }
+  guard fcs < 0 or done == fcs else err("zstd: content size does not match the data")
+  if summing then {
+    guard bp + 4 <= n else err("zstd: truncated checksum")
+    let want = bytes.get_u32_le(src, bp) ?? 0
+    guard int.band(xxh.stream_finish(wk, WK_SUM, out, summed, op, done), LOW32) == want else err("zstd: checksum mismatch")
+    bp = bp + 4
+  } else ()
+  ok(FrameEnd { pos: bp, op: done })
+}
+
+local fn stream_step(src: Bytes, pos: Int, mut out: Bytes, mut st: State, mut tab: Bytes, mut huf: Bytes, mut x2: Bytes, mut lit: Bytes, mut wk: Bytes, expect: (Int) -> Unit, sink: (Bytes, Int, Int) -> Unit, mut fault: String) -> FrameEnd = match frame_head(
+  src,
+  pos,
+  bytes.len(src) - pos,
+) {
+  ok(head) => {
+    expect(head.size)
+    match frame_stream(src, head, out, st, tab, huf, x2, lit, wk, sink) {
+      ok(e) => e,
+      err(m) => {
+        fault = m
+        FrameEnd { pos: -1, op: 0 }
+      },
+    }
+  },
+  err(m) => {
+    fault = m
+    FrameEnd { pos: -1, op: 0 }
+  },
+}
+
+local fn defaults(mut wk: Bytes, mut tab: Bytes) -> Bool = {
+  var hv = 1
+  while hv < 1024 {
+    bytes.put_u8(wk, WK_HIGH + hv, high_bit(hv))
+    hv = hv + 1
+  }
+  let ll_count = load_default(wk, LL_DEFAULT)
+  let ll_built = build_table(wk, ll_count, 6, 0, tab, 3 * REGION)
+  let of_count = load_default(wk, OF_DEFAULT)
+  let of_built = build_table(wk, of_count, 5, 1, tab, 4 * REGION)
+  let ml_count = load_default(wk, ML_DEFAULT)
+  let ml_built = build_table(wk, ml_count, 6, 2, tab, 5 * REGION)
+  ll_built == 0 and of_built == 0 and ml_built == 0
+}
+
+local fn fresh() -> State = State {
+  rep0: 1,
+  rep1: 4,
+  rep2: 8,
+  ll_at: 0,
+  ll_log: -1,
+  of_at: 0,
+  of_log: -1,
+  ml_at: 0,
+  ml_log: -1,
+  huf_bits: 0,
+  x2_ready: false,
+  lit_raw: false,
+  lit_at: 0,
+  lit_len: 0,
+}
+
+fn decompress_to(src: Bytes, expect: (Int) -> Unit, sink: (Bytes, Int, Int) -> Unit) -> Result[Int, String] = {
+  let n = bytes.len(src)
+  var out = WINDOW_CACHE
+  WINDOW_CACHE = bytes.new()
+  var tab = bytes.zeros(TABLES_SIZE)
+  var huf = bytes.zeros(4096)
+  var x2 = bytes.zeros(8192)
+  var lit = bytes.zeros(BLOCK_MAX + 64)
+  var wk = bytes.zeros(WK_SIZE)
+  guard defaults(wk, tab) else err("zstd: predefined tables did not build")
+  var st = fresh()
+  var pos = 0
+  var total = 0
+  var fault = ""
+  while pos < n {
+    guard pos + 4 <= n else err("zstd: truncated magic number")
+    let magic = bytes.get_u32_le(src, pos) ?? 0
+    if int.band(magic, 4294967280) == 407710288 then {
+      guard pos + 8 <= n else err("zstd: truncated skippable frame")
+      let skip = bytes.get_u32_le(src, pos + 4) ?? 0
+      guard pos + 8 + skip <= n else err("zstd: truncated skippable frame")
+      pos = pos + 8 + skip
+    } else {
+      guard magic == 4247762216 else err("zstd: not a zstd frame")
+      let done = stream_step(src, pos, out, st, tab, huf, x2, lit, wk, expect, sink, fault)
+      guard done.pos >= 0 else err(fault)
+      pos = done.pos
+      total = total + done.op
+    }
+  }
+  WINDOW_CACHE = out
+  ok(total)
+}
+
+local effect fn frame_pull(pull: effect (Int, Int) -> Bytes, first: Bytes, at: Int, head: Head, mut out: Bytes, mut st: State, mut tab: Bytes, mut huf: Bytes, mut x2: Bytes, mut lit: Bytes, mut wk: Bytes, sink: (Bytes, Int, Int) -> Unit) -> Result[FrameEnd, String] = {
+  let window = head.window
+  let fcs = head.size
+  let summing = head.checksum == 1
+  let block_max = if window < BLOCK_MAX then window else BLOCK_MAX
+  let span = window + block_max + STREAM_ROOM
+  let most = (if fcs >= 0 and fcs < span then fcs else span) + SLACK
+  frame_reset(st)
+  if summing then xxh.stream_start(wk, WK_SUM) else ()
+  var op = 0
+  var summed = 0
+  var done = 0
+  var piece = first
+  var hp = head.at
+  var bp = at + head.at
+  var open = true
+  while open {
+    guard hp + 3 <= bytes.len(piece) else err("zstd: truncated block header")
+    let bh = (bytes.get(piece, hp) ?? 0) + int.bshl(bytes.get(piece, hp + 1) ?? 0, 8) + int.bshl(
+      bytes.get(piece, hp + 2) ?? 0,
+      16,
+    )
+    open = int.band(bh, 1) == 0
+    let btype = int.band(int.bshr(bh, 1), 3)
+    let bsize = int.bshr(bh, 3)
+    guard btype != 3 else err("zstd: reserved block type")
+    guard bsize <= block_max else err("zstd: block larger than the maximum")
+    let body = if btype == 1 then 1 else bsize
+    let data = pull(bp - 5, body + 16)!
+    guard bytes.len(data) >= 8 + body else err("zstd: truncated block")
+    let left = fcs - done
+    let room = if fcs >= 0 and left < block_max then left else block_max
+    if op + room + SLACK > most then {
+      let keep = if window < op then window else op
+      let gone = op - keep
+      let shift = if summed < gone then summed else gone
+      bytes.copy_within(out, shift, op, 0)
+      op = op - shift
+      summed = summed - shift
+    } else ()
+    if op + room + SLACK > bytes.len(out) then widen(out, op, op + room + SLACK, most)
+    else ()
+    var next = op
+    if btype == 0 then {
+      guard bsize <= room else err("zstd: block overruns the content size")
+      bytes.copy_from(out, data, op, 8, bsize)
+      next = op + bsize
+    } else if btype == 1 then {
+      guard bsize <= room else err("zstd: block overruns the content size")
+      fill_run(out, op, bsize, bytes.get(data, 8) ?? 0)
+      next = op + bsize
+    } else {
+      next = compressed_block(
+        data,
+        8,
+        8 + bsize,
+        out,
+        op,
+        0,
+        window,
+        op + room,
+        st,
+        tab,
+        huf,
+        x2,
+        lit,
+        wk,
+      )
+      guard next >= 0 else err(fault_text(next))
+    }
+    if next > op then sink(out, op, next)
+    else ()
+    summed = if summing then xxh.stream_stripes(wk, WK_SUM, out, summed, next)
+    else next
+    done = done + next - op
+    op = next
+    piece = data
+    hp = 8 + body
+    bp = bp + 3 + body
+  }
+  guard fcs < 0 or done == fcs else err("zstd: content size does not match the data")
+  if summing then {
+    guard hp + 4 <= bytes.len(piece) else err("zstd: truncated checksum")
+    let want = bytes.get_u32_le(piece, hp) ?? 0
+    guard int.band(xxh.stream_finish(wk, WK_SUM, out, summed, op, done), LOW32) == want else err("zstd: checksum mismatch")
+    bp = bp + 4
+  } else ()
+  ok(FrameEnd { pos: bp, op: done })
+}
+
+effect fn decompress_from(n: Int, pull: effect (Int, Int) -> Bytes, expect: (Int) -> Unit, sink: (Bytes, Int, Int) -> Unit) -> Result[Int, String] = {
+  var out = WINDOW_CACHE
+  WINDOW_CACHE = bytes.new()
+  var tab = bytes.zeros(TABLES_SIZE)
+  var huf = bytes.zeros(4096)
+  var x2 = bytes.zeros(8192)
+  var lit = bytes.zeros(BLOCK_MAX + 64)
+  var wk = bytes.zeros(WK_SIZE)
+  guard defaults(wk, tab) else err("zstd: predefined tables did not build")
+  var st = fresh()
+  var pos = 0
+  var total = 0
+  while pos < n {
+    let first = pull(pos, 24)!
+    guard bytes.len(first) >= 4 else err("zstd: truncated magic number")
+    let magic = bytes.get_u32_le(first, 0) ?? 0
+    if int.band(magic, 4294967280) == 407710288 then {
+      guard bytes.len(first) >= 8 else err("zstd: truncated skippable frame")
+      let skip = bytes.get_u32_le(first, 4) ?? 0
+      guard pos + 8 + skip <= n else err("zstd: truncated skippable frame")
+      pos = pos + 8 + skip
+    } else {
+      guard magic == 4247762216 else err("zstd: not a zstd frame")
+      let head = frame_head(first, 0, n - pos)!
+      expect(head.size)
+      let done = frame_pull(pull, first, pos, head, out, st, tab, huf, x2, lit, wk, sink)!
+      pos = done.pos
+      total = total + done.op
+    }
+  }
+  WINDOW_CACHE = out
+  ok(total)
+}
+
+local fn frame_step(src: Bytes, pos: Int, mut out: Bytes, op0: Int, mut st: State, mut tab: Bytes, mut huf: Bytes, mut x2: Bytes, mut lit: Bytes, mut wk: Bytes, mut fault: String) -> FrameEnd = match frame(
+  src,
+  pos,
+  out,
+  op0,
+  st,
+  tab,
+  huf,
+  x2,
+  lit,
+  wk,
+) {
+  ok(e) => e,
+  err(m) => {
+    fault = m
+    FrameEnd { pos: -1, op: 0 }
+  },
+}
+
+fn decompress(src: Bytes) -> Result[Bytes, String] = {
+  let n = bytes.len(src)
+  var out = OUT_CACHE
+  OUT_CACHE = bytes.new()
+  var tab = bytes.zeros(TABLES_SIZE)
+  var huf = bytes.zeros(4096)
+  var x2 = bytes.zeros(8192)
+  var lit = bytes.zeros(BLOCK_MAX + 64)
+  var wk = bytes.zeros(WK_SIZE)
+  guard defaults(wk, tab) else err("zstd: predefined tables did not build")
+  var st = fresh()
+  var pos = 0
+  var op = 0
+  var fault = ""
+  while pos < n {
+    guard pos + 4 <= n else err("zstd: truncated magic number")
+    let magic = bytes.get_u32_le(src, pos) ?? 0
+    if int.band(magic, 4294967280) == 407710288 then {
+      guard pos + 8 <= n else err("zstd: truncated skippable frame")
+      let skip = bytes.get_u32_le(src, pos + 4) ?? 0
+      guard pos + 8 + skip <= n else err("zstd: truncated skippable frame")
+      pos = pos + 8 + skip
+    } else {
+      guard magic == 4247762216 else err("zstd: not a zstd frame")
+      let done = frame_step(src, pos, out, op, st, tab, huf, x2, lit, wk, fault)
+      guard done.pos >= 0 else err(fault)
+      pos = done.pos
+      op = done.op
+    }
+  }
+  let extra = bytes.len(out) - op
+  if extra <= 64 then {
+    var k = 0
+    while k < extra {
+      let _ = bytes.pop(out)
+      k = k + 1
+    }
+    OUT_CACHE = out
+    ok(out)
+  } else {
+    let plain = bytes.take(out, op)
+    OUT_CACHE = plain
+    ok(plain)
+  }
+}

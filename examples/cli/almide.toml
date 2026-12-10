@@ -1,0 +1,12 @@
+[package]
+name = "zstd_cli"
+version = "0.1.0"
+almide = "0.71.1"
+
+[dependencies]
+zstd = { path = "../.." }
+
+[permissions]
+allow = ["FS.read", "FS.write", "IO.stdout", "Env.read"]
+fs = { read = ["*"], write = ["*"] }
+env = []

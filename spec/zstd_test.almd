@@ -1,0 +1,120 @@
+import hex
+import self as zstd
+
+let HELLO = "28b52ffd04686d00003868656c6c6f200a0100a94b111a4872ab"
+
+let HELLO_TEXT = "hello hello hello hello hello\n"
+
+var INPUT: Bytes = bytes.new()
+
+var OUTPUT: Bytes = bytes.new()
+
+var SIZES: List[Int] = []
+
+fn read_at(at: Int, want: Int) -> Bytes = bytes.slice(
+  INPUT,
+  at,
+  int.min(at + want, bytes.len(INPUT)),
+)
+
+effect fn until_enough(at: Int, want: Int) -> Bytes = {
+  guard bytes.len(OUTPUT) < 100000 else err("enough")!
+  read_at(at, want)
+}
+
+fn keep(piece: Bytes, from: Int, to: Int) -> Unit = {
+  OUTPUT = OUTPUT + bytes.slice(piece, from, to)
+}
+
+fn expected(size: Int) -> Unit = {
+  SIZES = SIZES + [size]
+}
+
+effect fn in_pieces(packed: Bytes) -> Bytes = {
+  INPUT = packed
+  OUTPUT = bytes.new()
+  SIZES = []
+  let total = zstd.decompress_from(bytes.len(packed), read_at, expected, keep)!
+  assert_eq(total, bytes.len(OUTPUT))
+  OUTPUT
+}
+
+fn noise(n: Int, spread: Int) -> Bytes = {
+  var made = bytes.zeros(n)
+  var x = 88172645463325252
+  for i in 0..<n {
+    x = int.bxor(x, int.bshl(x, 13))
+    x = int.bxor(x, int.bshr_logical(x, 7))
+    x = int.bxor(x, int.bshl(x, 17))
+    bytes.put_u8(made, i, int.band(x, 255) % spread)
+  }
+  made
+}
+
+test "frames the reference implementation made" {
+  let hello = hex.decode(HELLO)!
+  assert_eq(bytes.to_string_lossy(zstd.decompress(hello)!), HELLO_TEXT)
+  assert_eq(zstd.decompress(hex.decode("28b52ffd240001000099e9d851")!), ok(bytes.new()))
+  let run = zstd.decompress(hex.decode("28b52ffd045855000010616101006b1139c002a1a9f81f")!)!
+  assert_eq(bytes.len(run), 70000)
+  assert(run == bytes.repeat(bytes.from_string("a"), 70000))
+}
+
+test "frames one after another, and one that is skipped" {
+  let hello = hex.decode(HELLO)!
+  let skipped = hex.decode("502a4d1803000000aabbcc")!
+  assert_eq(
+    bytes.to_string_lossy(zstd.decompress(hello + skipped + hello)!),
+    HELLO_TEXT + HELLO_TEXT,
+  )
+  assert_eq(zstd.decompress(bytes.new()), ok(bytes.new()))
+}
+
+test "what is compressed comes back, whole and in pieces" {
+  for input in [
+    bytes.new(),
+    bytes.from_string("a"),
+    bytes.from_string(string.repeat("the same words again and again, ", 9000)),
+    bytes.repeat(bytes.from_string("z"), 300000),
+    noise(1000, 256),
+    noise(200000, 256),
+    noise(200000, 7),
+    noise(150000, 3) + noise(150000, 200)
+  ] {
+    let packed = zstd.compress(input)
+    assert(zstd.decompress(packed)! == input)
+    assert(in_pieces(packed)! == input)
+    assert_eq(SIZES, [bytes.len(input)])
+    OUTPUT = bytes.new()
+    assert_eq(zstd.compress_to(input, keep), bytes.len(packed))
+    assert(zstd.decompress(OUTPUT)! == input)
+  }
+}
+
+test "a frame cut short is an error, wherever it is cut" {
+  let packed = zstd.compress(noise(3000, 9))
+  for at in 1..<bytes.len(packed) {
+    assert(result.is_err(zstd.decompress(bytes.slice(packed, 0, at))))
+  }
+}
+
+test "a frame with a byte changed is never taken for another text" {
+  let input = noise(3000, 9)
+  let packed = zstd.compress(input)
+  for at in 0..<bytes.len(packed) {
+    var changed = bytes.slice(packed, 0, bytes.len(packed))
+    bytes.put_u8(changed, at, int.bxor(bytes.get(packed, at) ?? 0, 16))
+    match zstd.decompress(changed) {
+      ok(text) => assert(text == input),
+      err(_) => (),
+    }
+  }
+}
+
+test "the one who reads can stop it" {
+  let packed = zstd.compress(noise(400000, 50))
+  INPUT = packed
+  OUTPUT = bytes.new()
+  assert_eq(zstd.decompress_from(bytes.len(packed), until_enough, expected, keep), err("enough"))
+  assert(bytes.len(OUTPUT) < 300000)
+}

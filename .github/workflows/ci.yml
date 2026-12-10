@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust 1.97 or newer, for the native tests
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - run: bash scripts/install-almide.sh
+      - run: .tools/almide/almide fmt --check src/ spec/ examples/
+      - name: Test (wasm)
+        run: .tools/almide/almide test spec/
+      - name: Test (native)
+        run: .tools/almide/almide test spec/ --target native
+      - name: Against the reference implementation
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends zstd
+          (cd examples/cli && ../../.tools/almide/almide build src/main.almd -o ../../target/zstd-cli)
+          python3 scripts/against_reference.py "$PWD/target/zstd-cli"

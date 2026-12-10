@@ -1,0 +1,40 @@
+import env
+import fs
+import zstd
+
+var INPUT: Bytes = bytes.new()
+
+var HELD: Bytes = bytes.new()
+
+fn read_at(at: Int, want: Int) -> Bytes = bytes.slice(
+  INPUT,
+  at,
+  int.min(at + want, bytes.len(INPUT)),
+)
+
+fn hold(piece: Bytes, from: Int, to: Int) -> Unit = {
+  HELD = HELD + bytes.slice(piece, from, to)
+}
+
+effect fn in_pieces(input: Bytes) -> Bytes = {
+  INPUT = input
+  let total = zstd.decompress_from(bytes.len(input), read_at, (_) => (), hold)!
+  guard total == bytes.len(HELD) else err("${total} bytes were counted, and ${bytes.len(HELD)} came")!
+  HELD
+}
+
+effect fn main() -> Unit = {
+  let (mode, from, to) = match env.args() {
+    [m, f, t] => (m, f, t),
+    _ => err("zstd compress|decompress|pieces FROM TO")!,
+  }
+  let input = fs.read_bytes(from)!
+  let written = match mode {
+    "compress" => zstd.compress(input),
+    "decompress" => zstd.decompress(input)!,
+    "pieces" => in_pieces(input)!,
+    _ => err("'${mode}' is not compress, decompress or pieces")!,
+  }
+  fs.write_bytes(to, written)!
+  println("${bytes.len(input)} -> ${bytes.len(written)}")
+}

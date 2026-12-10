@@ -1,0 +1,5 @@
+.almide/
+.tools/
+.work/
+target/
+almide.lock

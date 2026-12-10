@@ -1,0 +1,115 @@
+let P1 = -7046029288634856825
+
+let P2 = -4417276706812531889
+
+let P3 = 1609587929392839161
+
+let P4 = -8796714831421723037
+
+let P5 = 2870177450012600261
+
+local fn turn(x: Int, r: Int) -> Int = int.bor(int.bshl(x, r), int.bshr_logical(x, 64 - r))
+
+local fn lane(acc: Int, input: Int) -> Int = {
+  let t = int.wrap_add(acc, int.wrap_mul(input, P2))
+  int.wrap_mul(int.bor(int.bshl(t, 31), int.bshr_logical(t, 33)), P1)
+}
+
+local fn fold_lane(h: Int, v: Int) -> Int = int.wrap_add(
+  int.wrap_mul(int.bxor(h, lane(0, v)), P1),
+  P4,
+)
+
+local fn close(seed: Int, b: Bytes, start: Int, stop: Int) -> Int = {
+  var h = seed
+  var p = start
+  while p + 8 <= stop {
+    let k = lane(0, bytes.get_i64_le(b, p) ?? 0)
+    h = int.wrap_add(int.wrap_mul(turn(int.bxor(h, k), 27), P1), P4)
+    p = p + 8
+  }
+  if p + 4 <= stop then {
+    let k = int.wrap_mul(bytes.get_u32_le(b, p) ?? 0, P1)
+    h = int.wrap_add(int.wrap_mul(turn(int.bxor(h, k), 23), P2), P3)
+    p = p + 4
+  } else ()
+  while p < stop {
+    let k = int.wrap_mul(bytes.get(b, p) ?? 0, P5)
+    h = int.wrap_mul(turn(int.bxor(h, k), 11), P1)
+    p = p + 1
+  }
+  h = int.wrap_mul(int.bxor(h, int.bshr_logical(h, 33)), P2)
+  h = int.wrap_mul(int.bxor(h, int.bshr_logical(h, 29)), P3)
+  int.bxor(h, int.bshr_logical(h, 32))
+}
+
+local fn merged(v1: Int, v2: Int, v3: Int, v4: Int) -> Int = {
+  let front = int.wrap_add(turn(v1, 1), turn(v2, 7))
+  let back = int.wrap_add(turn(v3, 12), turn(v4, 18))
+  fold_lane(fold_lane(fold_lane(fold_lane(int.wrap_add(front, back), v1), v2), v3), v4)
+}
+
+fn xxh64(b: Bytes, start: Int, stop: Int) -> Int = {
+  let n = stop - start
+  var p = start
+  var h = P5
+  if n >= 32 then {
+    var v1 = int.wrap_add(P1, P2)
+    var v2 = P2
+    var v3 = 0
+    var v4 = int.wrap_sub(0, P1)
+    let last = stop - 32
+    while p <= last {
+      let t1 = int.wrap_add(v1, int.wrap_mul(bytes.get_i64_le(b, p) ?? 0, P2))
+      v1 = int.wrap_mul(int.bor(int.bshl(t1, 31), int.bshr_logical(t1, 33)), P1)
+      let t2 = int.wrap_add(v2, int.wrap_mul(bytes.get_i64_le(b, p + 8) ?? 0, P2))
+      v2 = int.wrap_mul(int.bor(int.bshl(t2, 31), int.bshr_logical(t2, 33)), P1)
+      let t3 = int.wrap_add(v3, int.wrap_mul(bytes.get_i64_le(b, p + 16) ?? 0, P2))
+      v3 = int.wrap_mul(int.bor(int.bshl(t3, 31), int.bshr_logical(t3, 33)), P1)
+      let t4 = int.wrap_add(v4, int.wrap_mul(bytes.get_i64_le(b, p + 24) ?? 0, P2))
+      v4 = int.wrap_mul(int.bor(int.bshl(t4, 31), int.bshr_logical(t4, 33)), P1)
+      p = p + 32
+    }
+    h = merged(v1, v2, v3, v4)
+  } else ()
+  close(int.wrap_add(h, n), b, p, stop)
+}
+
+fn stream_start(mut s: Bytes, at: Int) -> Unit = {
+  bytes.put_i64_le(s, at, int.wrap_add(P1, P2))
+  bytes.put_i64_le(s, at + 8, P2)
+  bytes.put_i64_le(s, at + 16, 0)
+  bytes.put_i64_le(s, at + 24, int.wrap_sub(0, P1))
+}
+
+fn stream_stripes(mut s: Bytes, at: Int, b: Bytes, start: Int, stop: Int) -> Int = {
+  var v1 = bytes.get_i64_le(s, at) ?? 0
+  var v2 = bytes.get_i64_le(s, at + 8) ?? 0
+  var v3 = bytes.get_i64_le(s, at + 16) ?? 0
+  var v4 = bytes.get_i64_le(s, at + 24) ?? 0
+  var p = start
+  let last = stop - 32
+  while p <= last {
+    v1 = lane(v1, bytes.get_i64_le(b, p) ?? 0)
+    v2 = lane(v2, bytes.get_i64_le(b, p + 8) ?? 0)
+    v3 = lane(v3, bytes.get_i64_le(b, p + 16) ?? 0)
+    v4 = lane(v4, bytes.get_i64_le(b, p + 24) ?? 0)
+    p = p + 32
+  }
+  bytes.put_i64_le(s, at, v1)
+  bytes.put_i64_le(s, at + 8, v2)
+  bytes.put_i64_le(s, at + 16, v3)
+  bytes.put_i64_le(s, at + 24, v4)
+  p
+}
+
+fn stream_finish(s: Bytes, at: Int, b: Bytes, start: Int, stop: Int, total: Int) -> Int = {
+  let h = if total >= 32 then merged(
+    bytes.get_i64_le(s, at) ?? 0,
+    bytes.get_i64_le(s, at + 8) ?? 0,
+    bytes.get_i64_le(s, at + 16) ?? 0,
+    bytes.get_i64_le(s, at + 24) ?? 0,
+  )
+  else P5
+  close(int.wrap_add(h, total), b, start, stop)
+}

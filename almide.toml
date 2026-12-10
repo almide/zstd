@@ -1,0 +1,10 @@
+[package]
+name = "zstd"
+version = "0.1.0"
+almide = "0.71.1"
+description = "Zstandard in pure Almide: compress, and decompress whole or in pieces"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/almide/zstd"
+
+[permissions]
+allow = []

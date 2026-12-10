@@ -1,0 +1,23 @@
+import self.dec
+import self.enc
+
+/// Every frame of `src`, decompressed. The result is as large as the frames say: for input you do not trust, use `decompress_from`, which lets you stop.
+fn decompress(src: Bytes) -> Result[Bytes, String] = dec.decompress(src)
+
+/// Decompresses `size` bytes of input that `pull(at, want)` reads, a block at a time. `expect` is told each frame's content size, or -1 where the frame does not say. `sink(piece, from, to)` is given the output in order. An `err` from `pull` stops it. Returns how many bytes came out.
+effect fn decompress_from(size: Int, pull: effect (Int, Int) -> Bytes, expect: (Int) -> Unit, sink: (Bytes, Int, Int) -> Unit) -> Result[Int, String] = dec.decompress_from(
+  size,
+  pull,
+  expect,
+  sink,
+)
+
+/// One frame holding `src`, with its content size and a checksum.
+fn compress(src: Bytes) -> Bytes = enc.compress(src)
+
+/// The frame `compress` makes, given to `sink(piece, from, to)` in order. Returns its length.
+fn compress_to(src: Bytes, sink: (Bytes, Int, Int) -> Unit) -> Int = enc.compress_to(
+  src,
+  true,
+  sink,
+)
