@@ -32,7 +32,7 @@ effect fn pull(at: Int, want: Int) -> Bytes = {
 }
 ```
 
-A frame names its own window, up to 2 GiB. A frame cut short, a checksum that does not match and anything else that is not a valid frame is an `err`.
+A frame names its own window. `decompress_from` refuses one over 128 MiB, as the reference command does unless told otherwise. A frame cut short, a checksum that does not match and anything else that is not a valid frame is an `err`.
 
 ## What it does not do
 

@@ -119,3 +119,10 @@ test "the one who reads can stop it" {
   assert_eq(zstd.decompress_from(bytes.len(packed), until_enough, expected, keep), err("enough"))
   assert(bytes.len(OUTPUT) < 300000)
 }
+
+test "a frame may not ask for any amount of memory" {
+  let modest = hex.decode("28b52ffd0088010000")!
+  let greedy = hex.decode("28b52ffd0090010000")!
+  assert_eq(in_pieces(modest), ok(bytes.new()))
+  assert(string.contains(result.to_err_option(in_pieces(greedy)) ?? "", "window"))
+}
