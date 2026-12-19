@@ -40,15 +40,15 @@ effect fn in_pieces(packed: Bytes) -> Bytes = {
 }
 
 fn noise(n: Int, spread: Int) -> Bytes = {
-  var made = bytes.zeros(n)
+  var made = bytes.buf(n)
   var x = 88172645463325252
   for i in 0..<n {
     x = int.bxor(x, int.bshl(x, 13))
     x = int.bxor(x, int.bshr_logical(x, 7))
     x = int.bxor(x, int.bshl(x, 17))
-    bytes.put_u8(made, i, int.band(x, 255) % spread)
+    bytes.put_int(made, i, int.band(x, 255) % spread, U8)
   }
-  made
+  bytes.freeze(made)
 }
 
 test "frames the reference implementation made" {
@@ -103,8 +103,8 @@ test "a frame with a byte changed is never taken for another text" {
   let input = noise(3000, 9)
   let packed = zstd.compress(input)
   for at in 0..<bytes.len(packed) {
-    var changed = bytes.slice(packed, 0, bytes.len(packed))
-    bytes.put_u8(changed, at, int.bxor(bytes.get(packed, at) ?? 0, 16))
+    var changed = bytes.thaw(bytes.slice(packed, 0, bytes.len(packed)))
+    bytes.put_int(changed, at, int.bxor(bytes.get(packed, at) ?? 0, 16), U8)
     match zstd.decompress(changed) {
       ok(text) => assert(text == input),
       err(_) => (),
