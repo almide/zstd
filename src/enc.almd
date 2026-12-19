@@ -412,7 +412,7 @@ local fn table_log(most: Int, n: Int, top_symbol: Int) -> Int = {
   else if t > 12 then 12 else t
 }
 
-local fn settle(mut wk: Bytes, nsym: Int, left0: Int) -> Int = {
+local fn settle(mut wk: Buf, nsym: Int, left0: Int) -> Int = {
   var left = left0
   var status = 0
   while left != 0 and status == 0 {
@@ -420,7 +420,7 @@ local fn settle(mut wk: Bytes, nsym: Int, left0: Int) -> Int = {
     var bigp = 0
     var s = 0
     while s < nsym {
-      let p = bytes.get_i64_le(wk, NM + 8 * s) ?? 0
+      let p = bytes.try_get_int(wk, NM + 8 * s, I64Le) ?? 0
       if p > bigp then {
         bigp = p
         big = s
@@ -428,21 +428,21 @@ local fn settle(mut wk: Bytes, nsym: Int, left0: Int) -> Int = {
       s = s + 1
     }
     if left > 0 then {
-      bytes.put_i64_le(wk, NM + 8 * big, bigp + left)
+      bytes.put_int(wk, NM + 8 * big, bigp + left, I64Le)
       left = 0
     } else if bigp < 2 then {
       status = -1
     } else {
       let half = int.bshr(bigp, 1)
       let take = if 0 - left < half then 0 - left else half
-      bytes.put_i64_le(wk, NM + 8 * big, bigp - take)
+      bytes.put_int(wk, NM + 8 * big, bigp - take, I64Le)
       left = left + take
     }
   }
   status
 }
 
-local fn normalize(mut wk: Bytes, at: Int, nsym: Int, total: Int, log: Int, low: Int) -> Int = {
+local fn normalize(mut wk: Buf, at: Int, nsym: Int, total: Int, log: Int, low: Int) -> Int = {
   let scale = 62 - log
   let step = int.bshl(1, 62) / total
   let vstep = int.bshl(1, scale - 20)
@@ -452,7 +452,7 @@ local fn normalize(mut wk: Bytes, at: Int, nsym: Int, total: Int, log: Int, low:
   var bigp = 0
   var s = 0
   while s < nsym {
-    let c = bytes.get_u32_le(wk, at + 4 * s) ?? 0
+    let c = bytes.try_get_int(wk, at + 4 * s, U32Le) ?? 0
     var p = 0
     if c > 0 and c <= thresh then {
       p = low
@@ -470,16 +470,16 @@ local fn normalize(mut wk: Bytes, at: Int, nsym: Int, total: Int, log: Int, low:
       } else ()
       left = left - p
     } else ()
-    bytes.put_i64_le(wk, NM + 8 * s, p)
+    bytes.put_int(wk, NM + 8 * s, p, I64Le)
     s = s + 1
   }
   if bigp > 0 and 0 - left < int.bshr(bigp, 1) then {
-    bytes.put_i64_le(wk, NM + 8 * big, bigp + left)
+    bytes.put_int(wk, NM + 8 * big, bigp + left, I64Le)
     0
   } else settle(wk, nsym, left)
 }
 
-local fn write_counts(mut out: Bytes, at: Int, wk: Bytes, nsym: Int, log: Int) -> Int = {
+local fn write_counts(mut out: Buf, at: Int, wk: Span, nsym: Int, log: Int) -> Int = {
   var op = at
   var acc = log - 5
   var nb = 4
@@ -491,13 +491,13 @@ local fn write_counts(mut out: Bytes, at: Int, wk: Bytes, nsym: Int, log: Int) -
   while s < nsym and remaining > 1 {
     if zero then {
       var start = s
-      while s < nsym and (bytes.get_i64_le(wk, NM + 8 * s) ?? 0) == 0 {
+      while s < nsym and (bytes.try_get_int(wk, NM + 8 * s, I64Le) ?? 0) == 0 {
         s = s + 1
       }
       while s >= start + 24 {
         start = start + 24
         acc = acc + int.bshl(65535, nb)
-        bytes.put_u16_le(out, op, int.band(acc, 65535))
+        bytes.put_int(out, op, int.band(acc, 65535), U16Le)
         op = op + 2
         acc = int.bshr(acc, 16)
       }
@@ -509,14 +509,14 @@ local fn write_counts(mut out: Bytes, at: Int, wk: Bytes, nsym: Int, log: Int) -
       acc = acc + int.bshl(s - start, nb)
       nb = nb + 2
       if nb > 16 then {
-        bytes.put_u16_le(out, op, int.band(acc, 65535))
+        bytes.put_int(out, op, int.band(acc, 65535), U16Le)
         op = op + 2
         acc = int.bshr(acc, 16)
         nb = nb - 16
       } else ()
     } else ()
     if s < nsym then {
-      let c = bytes.get_i64_le(wk, NM + 8 * s) ?? 0
+      let c = bytes.try_get_int(wk, NM + 8 * s, I64Le) ?? 0
       s = s + 1
       let most = 2 * threshold - 1 - remaining
       remaining = remaining - (if c < 0 then 0 - c else c)
@@ -532,28 +532,28 @@ local fn write_counts(mut out: Bytes, at: Int, wk: Bytes, nsym: Int, log: Int) -
         threshold = int.bshr(threshold, 1)
       }
       if nb > 16 then {
-        bytes.put_u16_le(out, op, int.band(acc, 65535))
+        bytes.put_int(out, op, int.band(acc, 65535), U16Le)
         op = op + 2
         acc = int.bshr(acc, 16)
         nb = nb - 16
       } else ()
     } else ()
   }
-  bytes.put_u16_le(out, op, int.band(acc, 65535))
+  bytes.put_int(out, op, int.band(acc, 65535), U16Le)
   op + int.bshr(nb + 7, 3)
 }
 
-local fn build_ct(mut ct: Bytes, base: Int, mut wk: Bytes, nsym: Int, log: Int) -> Unit = {
+local fn build_ct(mut ct: Buf, base: Int, mut wk: Buf, nsym: Int, log: Int) -> Unit = {
   let size = int.bshl(1, log)
   let mask = size - 1
   var high = size - 1
   var total = 0
   var s = 0
   while s < nsym {
-    let c = bytes.get_i64_le(wk, NM + 8 * s) ?? 0
-    bytes.put_i64_le(wk, CU + 8 * s, total)
+    let c = bytes.try_get_int(wk, NM + 8 * s, I64Le) ?? 0
+    bytes.put_int(wk, CU + 8 * s, total, I64Le)
     if c == -1 then {
-      bytes.put_u8(wk, SY + high, s)
+      bytes.put_int(wk, SY + high, s, U8)
       high = high - 1
       total = total + 1
     } else {
@@ -565,10 +565,10 @@ local fn build_ct(mut ct: Bytes, base: Int, mut wk: Bytes, nsym: Int, log: Int) 
   var pos = 0
   s = 0
   while s < nsym {
-    let c = bytes.get_i64_le(wk, NM + 8 * s) ?? 0
+    let c = bytes.try_get_int(wk, NM + 8 * s, I64Le) ?? 0
     var i = 0
     while i < c {
-      bytes.put_u8(wk, SY + pos, s)
+      bytes.put_int(wk, SY + pos, s, U8)
       pos = int.band(pos + step, mask)
       while pos > high {
         pos = int.band(pos + step, mask)
@@ -580,53 +580,55 @@ local fn build_ct(mut ct: Bytes, base: Int, mut wk: Bytes, nsym: Int, log: Int) 
   var u = 0
   while u < size {
     let sym = wk[SY + u]
-    let cu = bytes.get_i64_le(wk, CU + 8 * sym) ?? 0
-    bytes.put_u16_le(ct, base + CT_STATES + 2 * cu, size + u)
-    bytes.put_i64_le(wk, CU + 8 * sym, cu + 1)
+    let cu = bytes.try_get_int(wk, CU + 8 * sym, I64Le) ?? 0
+    bytes.put_int(ct, base + CT_STATES + 2 * cu, size + u, U16Le)
+    bytes.put_int(wk, CU + 8 * sym, cu + 1, I64Le)
     u = u + 1
   }
   total = 0
   s = 0
   while s < nsym {
-    let c = bytes.get_i64_le(wk, NM + 8 * s) ?? 0
+    let c = bytes.try_get_int(wk, NM + 8 * s, I64Le) ?? 0
     if c == 0 then {
-      bytes.put_i64_le(ct, base + 8 * s, int.bshl(log + 1, 16) - size)
+      bytes.put_int(ct, base + 8 * s, int.bshl(log + 1, 16) - size, I64Le)
     } else if c == -1 or c == 1 then {
-      bytes.put_i64_le(
+      bytes.put_int(
         ct,
         base + 8 * s,
         int.bshl(log, 16) - size + int.bshl(base + CT_STATES + 2 * (total - 1), 32),
+        I64Le,
       )
       total = total + 1
     } else {
       let most = log - high_bit(c - 1)
-      bytes.put_i64_le(
+      bytes.put_int(
         ct,
         base + 8 * s,
         int.bshl(most, 16) - int.bshl(c, most) + int.bshl(base + CT_STATES + 2 * (total - c), 32),
+        I64Le,
       )
       total = total + c
     }
     s = s + 1
   }
-  bytes.put_i64_le(ct, base + CT_LOG, log)
+  bytes.put_int(ct, base + CT_LOG, log, I64Le)
 }
 
-local fn load_default(mut wk: Bytes, dist: List[Int]) -> Int = {
+local fn load_default(mut wk: Buf, dist: List[Int]) -> Int = {
   var i = 0
   for v in dist {
-    bytes.put_i64_le(wk, NM + 8 * i, v)
+    bytes.put_int(wk, NM + 8 * i, v, I64Le)
     i = i + 1
   }
   i
 }
 
-local fn first_state(ct: Bytes, base: Int, sym: Int) -> Int = {
-  let e = bytes.get_i64_le(ct, base + 8 * sym) ?? 0
+local fn first_state(ct: Span, base: Int, sym: Int) -> Int = {
+  let e = bytes.try_get_int(ct, base + 8 * sym, I64Le) ?? 0
   let delta = int.band(e, LOW32)
   let nb = int.bshr(delta + 32768, 16)
   let v = int.bshl(nb, 16) - delta
-  bytes.get_u16_le(ct, int.bshr(e, 32) + 2 * int.bshr(v, nb)) ?? 0
+  bytes.try_get_int(ct, int.bshr(e, 32) + 2 * int.bshr(v, nb), U16Le) ?? 0
 }
 
 local fn ll_code(ll: Int) -> Int =
@@ -658,7 +660,10 @@ local fn extend(src: Bytes, a: Int, b: Int, cap: Int) -> Int = {
   var m = 0
   var x = 0
   while m + 8 <= cap {
-    x = int.bxor(bytes.get_i64_le(src, a + m) ?? 0, bytes.get_i64_le(src, b + m) ?? 0)
+    x = int.bxor(
+      bytes.try_get_int(src, a + m, I64Le) ?? 0,
+      bytes.try_get_int(src, b + m, I64Le) ?? 0,
+    )
     m = m + 8
     if x != 0 then break
     else ()
@@ -677,14 +682,14 @@ local fn match_entry(mb: Int) -> Int = {
   code + int.bshl(ML_BITS[code], 8) + int.bshl(ML_BASE[code], 16)
 }
 
-local fn find(src: Bytes, bstart: Int, bend: Int, window: Int, mut ht: Bytes, mut sq: Bytes, mut lit: Bytes, mut wk: Bytes) -> Int = {
+local fn find(src: Bytes, bstart: Int, bend: Int, window: Int, mut ht: Buf, mut sq: Buf, mut lit: Buf, mut wk: Buf) -> Int = {
   guard bytes.len(ht) >= 1048576 else ht[1048575]
   let n = bytes.len(src)
   let room = n - 8
   let last = if bend - 4 < room then bend - 4 else room
-  var r0 = bytes.get_i64_le(wk, RS) ?? 0
-  var r1 = bytes.get_i64_le(wk, RS + 8) ?? 0
-  var r2 = bytes.get_i64_le(wk, RS + 16) ?? 0
+  var r0 = bytes.try_get_int(wk, RS, I64Le) ?? 0
+  var r1 = bytes.try_get_int(wk, RS + 8, I64Le) ?? 0
+  var r2 = bytes.try_get_int(wk, RS + 16, I64Le) ?? 0
   var p = bstart
   var anchor = bstart
   var ns = 0
@@ -696,14 +701,14 @@ local fn find(src: Bytes, bstart: Int, bend: Int, window: Int, mut ht: Bytes, mu
     var w4 = 0
     var hit = 0
     while p <= last {
-      let w = bytes.get_i64_le(src, p) ?? 0
+      let w = bytes.try_get_int(src, p, I64Le) ?? 0
       let h = int.wrap_mul(int.bshl(w, 8), 58295818150454627)
       let slot = int.bshl(int.bshr_logical(h, 46), 2)
       fresh = int.bor(int.band(int.bshr_logical(h, 14), 4278190080), int.band(p, 16777215))
-      prev = bytes.get_u32_le(ht, slot) ?? 0
-      bytes.put_u32_le(ht, slot, fresh)
+      prev = bytes.try_get_int(ht, slot, U32Le) ?? 0
+      bytes.put_int(ht, slot, fresh, U32Le)
       w4 = int.band(w, 4294967295)
-      let rw = bytes.get_u32_le(src, p - rep) ?? -1
+      let rw = bytes.try_get_int(src, p - rep, U32Le) ?? -1
       if rw == w4 then {
         hit = 1
         break
@@ -717,9 +722,9 @@ local fn find(src: Bytes, bstart: Int, bend: Int, window: Int, mut ht: Bytes, mu
     }
     if hit == 0 then break
     else ()
-    let wn = bytes.get_i64_le(src, p + 1) ?? 0
+    let wn = bytes.try_get_int(src, p + 1, I64Le) ?? 0
     let hn = int.wrap_mul(int.bshl(wn, 8), 58295818150454627)
-    let en = bytes.get_u32_le(ht, int.bshl(int.bshr_logical(hn, 46), 2)) ?? 0
+    let en = bytes.try_get_int(ht, int.bshl(int.bshr_logical(hn, 46), 2), U32Le) ?? 0
     let tag = int.bxor(prev, fresh)
     var mlen = 0
     var dist = 0
@@ -729,8 +734,8 @@ local fn find(src: Bytes, bstart: Int, bend: Int, window: Int, mut ht: Bytes, mu
       var rx = 0
       while rm + 8 <= rcap {
         rx = int.bxor(
-          bytes.get_i64_le(src, p + 4 - rep + rm) ?? 0,
-          bytes.get_i64_le(src, p + 4 + rm) ?? 0,
+          bytes.try_get_int(src, p + 4 - rep + rm, I64Le) ?? 0,
+          bytes.try_get_int(src, p + 4 + rm, I64Le) ?? 0,
         )
         rm = rm + 8
         if rx != 0 then break
@@ -752,14 +757,14 @@ local fn find(src: Bytes, bstart: Int, bend: Int, window: Int, mut ht: Bytes, mu
       let d = int.band(fresh - prev, 16777215)
       if d > 0 then {
         if d <= window then {
-          if (bytes.get_u32_le(src, p - d) ?? -1) == w4 then {
+          if (bytes.try_get_int(src, p - d, U32Le) ?? -1) == w4 then {
             let kcap = bend - p - 4
             var km = 0
             var kx = 0
             while km + 8 <= kcap {
               kx = int.bxor(
-                bytes.get_i64_le(src, p + 4 - d + km) ?? 0,
-                bytes.get_i64_le(src, p + 4 + km) ?? 0,
+                bytes.try_get_int(src, p + 4 - d + km, I64Le) ?? 0,
+                bytes.try_get_int(src, p + 4 + km, I64Le) ?? 0,
               )
               km = km + 8
               if kx != 0 then break
@@ -794,14 +799,14 @@ local fn find(src: Bytes, bstart: Int, bend: Int, window: Int, mut ht: Bytes, mu
             let dn = int.band(tn - en, 16777215)
             if dn > 0 then {
               if dn <= window then {
-                if (bytes.get_u32_le(src, p + 1 - dn) ?? -1) == int.band(wn, 4294967295) then {
+                if (bytes.try_get_int(src, p + 1 - dn, U32Le) ?? -1) == int.band(wn, 4294967295) then {
                   let ncap = bend - p - 5
                   var nm = 0
                   var nx = 0
                   while nm + 8 <= ncap {
                     nx = int.bxor(
-                      bytes.get_i64_le(src, p + 5 - dn + nm) ?? 0,
-                      bytes.get_i64_le(src, p + 5 + nm) ?? 0,
+                      bytes.try_get_int(src, p + 5 - dn + nm, I64Le) ?? 0,
+                      bytes.try_get_int(src, p + 5 + nm, I64Le) ?? 0,
                     )
                     nm = nm + 8
                     if nx != 0 then break
@@ -885,7 +890,7 @@ local fn find(src: Bytes, bstart: Int, bend: Int, window: Int, mut ht: Bytes, mu
       let ofx = ob - int.bshl(1, ofc)
       var lle = 0
       if ll < 64 then {
-        lle = bytes.get_u32_le(wk, LLE + 4 * ll) ?? 0
+        lle = bytes.try_get_int(wk, LLE + 4 * ll, U32Le) ?? 0
       } else {
         let lcode = 82 - int.count_leading_zeros(ll)
         lle = lcode + int.bshl(LL_BITS[lcode], 8) + int.bshl(LL_BASE[lcode], 16)
@@ -896,7 +901,7 @@ local fn find(src: Bytes, bstart: Int, bend: Int, window: Int, mut ht: Bytes, mu
       let mb = ml - 3
       var mle = 0
       if mb < 128 then {
-        mle = bytes.get_u32_le(wk, MLE + 4 * mb) ?? 0
+        mle = bytes.try_get_int(wk, MLE + 4 * mb, U32Le) ?? 0
       } else {
         let mcode = 99 - int.count_leading_zeros(mb)
         mle = mcode + int.bshl(ML_BITS[mcode], 8) + int.bshl(ML_BASE[mcode], 16)
@@ -904,22 +909,23 @@ local fn find(src: Bytes, bstart: Int, bend: Int, window: Int, mut ht: Bytes, mu
       let mlc = int.band(mle, 255)
       let mlb = int.band(int.bshr(mle, 8), 255)
       let mlx = ml - int.bshr(mle, 16)
-      bytes.put_i64_le(sq, 16 * ns, llx + int.bshl(mlx, llb) + int.bshl(ofx, llb + mlb))
-      bytes.put_i64_le(
+      bytes.put_int(sq, 16 * ns, llx + int.bshl(mlx, llb) + int.bshl(ofx, llb + mlb), I64Le)
+      bytes.put_int(
         sq,
         16 * ns + 8,
         llc + int.bshl(mlc, 8) + int.bshl(ofc, 16) + int.bshl(llb + mlb + ofc, 24),
+        I64Le,
       )
       ns = ns + 1
-      bytes.put_i64_le(lit, lp, bytes.get_i64_le(src, anchor) ?? 0)
-      bytes.put_i64_le(lit, lp + 8, bytes.get_i64_le(src, anchor + 8) ?? 0)
+      bytes.put_int(lit, lp, bytes.try_get_int(src, anchor, I64Le) ?? 0, I64Le)
+      bytes.put_int(lit, lp + 8, bytes.try_get_int(src, anchor + 8, I64Le) ?? 0, I64Le)
       if ll > 16 then {
         var ld = lp + 16
         var lq = anchor + 16
         let lstop = lp + ll
         while ld < lstop {
-          bytes.put_i64_le(lit, ld, bytes.get_i64_le(src, lq) ?? 0)
-          bytes.put_i64_le(lit, ld + 8, bytes.get_i64_le(src, lq + 8) ?? 0)
+          bytes.put_int(lit, ld, bytes.try_get_int(src, lq, I64Le) ?? 0, I64Le)
+          bytes.put_int(lit, ld + 8, bytes.try_get_int(src, lq + 8, I64Le) ?? 0, I64Le)
           ld = ld + 16
           lq = lq + 16
         }
@@ -927,46 +933,52 @@ local fn find(src: Bytes, bstart: Int, bend: Int, window: Int, mut ht: Bytes, mu
       lp = lp + ll
       let e = p + mlen
       if e + 6 <= n then {
-        let wa = bytes.get_i64_le(src, p + 1) ?? 0
+        let wa = bytes.try_get_int(src, p + 1, I64Le) ?? 0
         let hwa0 = int.wrap_mul(int.bshl(wa, 8), 58295818150454627)
-        bytes.put_u32_le(
+        bytes.put_int(
           ht,
           int.bshl(int.bshr_logical(hwa0, 46), 2),
           int.bor(int.band(int.bshr_logical(hwa0, 14), 4278190080), int.band(p + 1, 16777215)),
+          U32Le,
         )
         let hwa1 = int.wrap_mul(int.band(wa, -256), 58295818150454627)
-        bytes.put_u32_le(
+        bytes.put_int(
           ht,
           int.bshl(int.bshr_logical(hwa1, 46), 2),
           int.bor(int.band(int.bshr_logical(hwa1, 14), 4278190080), int.band(p + 2, 16777215)),
+          U32Le,
         )
         let gap = p + 5 - e
         let mid = e - 2 + int.band(gap, int.bshr(gap, 63))
-        let wb = bytes.get_i64_le(src, mid) ?? 0
+        let wb = bytes.try_get_int(src, mid, I64Le) ?? 0
         let hwb0 = int.wrap_mul(int.bshl(wb, 8), 58295818150454627)
-        bytes.put_u32_le(
+        bytes.put_int(
           ht,
           int.bshl(int.bshr_logical(hwb0, 46), 2),
           int.bor(int.band(int.bshr_logical(hwb0, 14), 4278190080), int.band(mid, 16777215)),
+          U32Le,
         )
         let hwb1 = int.wrap_mul(int.band(wb, -256), 58295818150454627)
-        bytes.put_u32_le(
+        bytes.put_int(
           ht,
           int.bshl(int.bshr_logical(hwb1, 46), 2),
           int.bor(int.band(int.bshr_logical(hwb1, 14), 4278190080), int.band(mid + 1, 16777215)),
+          U32Le,
         )
-        let wc = bytes.get_i64_le(src, e - 2) ?? 0
+        let wc = bytes.try_get_int(src, e - 2, I64Le) ?? 0
         let hwc0 = int.wrap_mul(int.bshl(wc, 8), 58295818150454627)
-        bytes.put_u32_le(
+        bytes.put_int(
           ht,
           int.bshl(int.bshr_logical(hwc0, 46), 2),
           int.bor(int.band(int.bshr_logical(hwc0, 14), 4278190080), int.band(e - 2, 16777215)),
+          U32Le,
         )
         let hwc1 = int.wrap_mul(int.band(wc, -256), 58295818150454627)
-        bytes.put_u32_le(
+        bytes.put_int(
           ht,
           int.bshl(int.bshr_logical(hwc1, 46), 2),
           int.bor(int.band(int.bshr_logical(hwc1, 14), 4278190080), int.band(e - 1, 16777215)),
+          U32Le,
         )
       } else ()
       p = e
@@ -976,76 +988,81 @@ local fn find(src: Bytes, bstart: Int, bend: Int, window: Int, mut ht: Bytes, mu
   }
   var t = if p > last + 1 then p else last + 1
   while t < bend and t <= room {
-    let ht_word = int.wrap_mul(int.bshl(bytes.get_i64_le(src, t) ?? 0, 8), 58295818150454627)
-    bytes.put_u32_le(
+    let ht_word = int.wrap_mul(
+      int.bshl(bytes.try_get_int(src, t, I64Le) ?? 0, 8),
+      58295818150454627,
+    )
+    bytes.put_int(
       ht,
       int.bshl(int.bshr_logical(ht_word, 46), 2),
       int.bor(int.band(int.bshr_logical(ht_word, 14), 4278190080), int.band(t, 16777215)),
+      U32Le,
     )
     t = t + 1
   }
   let rest = bend - anchor
   bytes.copy_from(lit, src, lp, anchor, rest)
-  bytes.put_i64_le(wk, RS, r0)
-  bytes.put_i64_le(wk, RS + 8, r1)
-  bytes.put_i64_le(wk, RS + 16, r2)
-  bytes.put_i64_le(wk, RS + 24, lp + rest)
+  bytes.put_int(wk, RS, r0, I64Le)
+  bytes.put_int(wk, RS + 8, r1, I64Le)
+  bytes.put_int(wk, RS + 16, r2, I64Le)
+  bytes.put_int(wk, RS + 24, lp + rest, I64Le)
   ns
 }
 
-local fn count_codes(sq: Bytes, ns: Int, mut wk: Bytes) -> Unit = {
-  guard bytes.len(wk) >= 17152 else bytes.put_u8(wk, 17151, 0)
+local fn count_codes(sq: Span, ns: Int, mut wk: Buf) -> Unit = {
+  guard bytes.len(wk) >= 17152 else bytes.put_int(wk, 17151, 0, U8)
   var z = 0
   while z < 768 {
-    bytes.put_i64_le(wk, CN + z, 0)
-    bytes.put_i64_le(wk, CN2 + z, 0)
+    bytes.put_int(wk, CN + z, 0, I64Le)
+    bytes.put_int(wk, CN2 + z, 0, I64Le)
     z = z + 8
   }
   var i = 0
   while i + 1 < ns {
-    let m = bytes.get_i64_le(sq, 16 * i + 8) ?? 0
+    let m = bytes.try_get_int(sq, 16 * i + 8, I64Le) ?? 0
     let a = CN + 4 * int.band(m, 255)
-    bytes.put_u32_le(wk, a, (bytes.get_u32_le(wk, a) ?? 0) + 1)
+    bytes.put_int(wk, a, (bytes.try_get_int(wk, a, U32Le) ?? 0) + 1, U32Le)
     let b = CN + 512 + 4 * int.band(int.bshr(m, 8), 255)
-    bytes.put_u32_le(wk, b, (bytes.get_u32_le(wk, b) ?? 0) + 1)
+    bytes.put_int(wk, b, (bytes.try_get_int(wk, b, U32Le) ?? 0) + 1, U32Le)
     let c = CN + 256 + 4 * int.band(int.bshr(m, 16), 255)
-    bytes.put_u32_le(wk, c, (bytes.get_u32_le(wk, c) ?? 0) + 1)
-    let k = bytes.get_i64_le(sq, 16 * i + 24) ?? 0
+    bytes.put_int(wk, c, (bytes.try_get_int(wk, c, U32Le) ?? 0) + 1, U32Le)
+    let k = bytes.try_get_int(sq, 16 * i + 24, I64Le) ?? 0
     let d = CN2 + 4 * int.band(k, 255)
-    bytes.put_u32_le(wk, d, (bytes.get_u32_le(wk, d) ?? 0) + 1)
+    bytes.put_int(wk, d, (bytes.try_get_int(wk, d, U32Le) ?? 0) + 1, U32Le)
     let e = CN2 + 512 + 4 * int.band(int.bshr(k, 8), 255)
-    bytes.put_u32_le(wk, e, (bytes.get_u32_le(wk, e) ?? 0) + 1)
+    bytes.put_int(wk, e, (bytes.try_get_int(wk, e, U32Le) ?? 0) + 1, U32Le)
     let f = CN2 + 256 + 4 * int.band(int.bshr(k, 16), 255)
-    bytes.put_u32_le(wk, f, (bytes.get_u32_le(wk, f) ?? 0) + 1)
+    bytes.put_int(wk, f, (bytes.try_get_int(wk, f, U32Le) ?? 0) + 1, U32Le)
     i = i + 2
   }
   if i < ns then {
-    let m = bytes.get_i64_le(sq, 16 * i + 8) ?? 0
+    let m = bytes.try_get_int(sq, 16 * i + 8, I64Le) ?? 0
     let a = CN + 4 * int.band(m, 255)
-    bytes.put_u32_le(wk, a, (bytes.get_u32_le(wk, a) ?? 0) + 1)
+    bytes.put_int(wk, a, (bytes.try_get_int(wk, a, U32Le) ?? 0) + 1, U32Le)
     let b = CN + 512 + 4 * int.band(int.bshr(m, 8), 255)
-    bytes.put_u32_le(wk, b, (bytes.get_u32_le(wk, b) ?? 0) + 1)
+    bytes.put_int(wk, b, (bytes.try_get_int(wk, b, U32Le) ?? 0) + 1, U32Le)
     let c = CN + 256 + 4 * int.band(int.bshr(m, 16), 255)
-    bytes.put_u32_le(wk, c, (bytes.get_u32_le(wk, c) ?? 0) + 1)
+    bytes.put_int(wk, c, (bytes.try_get_int(wk, c, U32Le) ?? 0) + 1, U32Le)
   } else ()
   var j = 0
   while j < 768 {
-    bytes.put_u32_le(
+    bytes.put_int(
       wk,
       CN + j,
-      (bytes.get_u32_le(wk, CN + j) ?? 0) + (bytes.get_u32_le(wk, CN2 + j) ?? 0),
+      (bytes.try_get_int(wk, CN + j, U32Le) ?? 0) + (bytes.try_get_int(wk, CN2 + j, U32Le) ?? 0),
+      U32Le,
     )
     j = j + 4
   }
 }
 
-local fn fresh_table(kind: Int, ns: Int, last: Int, top_symbol: Int, mut wk: Bytes, mut ct: Bytes, mut out: Bytes, at: Int) -> Int = {
+local fn fresh_table(kind: Int, ns: Int, last: Int, top_symbol: Int, mut wk: Buf, mut ct: Buf, mut out: Buf, at: Int) -> Int = {
   let cat = CN + 256 * kind
   let log = table_log(if kind == 1 then 8 else 9, ns, top_symbol)
-  let held = bytes.get_u32_le(wk, cat + 4 * last) ?? 0
+  let held = bytes.try_get_int(wk, cat + 4 * last, U32Le) ?? 0
   var total = ns
   if held > 1 then {
-    bytes.put_u32_le(wk, cat + 4 * last, held - 1)
+    bytes.put_int(wk, cat + 4 * last, held - 1, U32Le)
     total = ns - 1
   } else ()
   let fit = normalize(wk, cat, top_symbol + 1, total, log, if total >= 2048 then -1 else 1)
@@ -1057,16 +1074,16 @@ local fn fresh_table(kind: Int, ns: Int, last: Int, top_symbol: Int, mut wk: Byt
   }
 }
 
-local fn run_table(kind: Int, symbol: Int, mut ct: Bytes, mut out: Bytes, at: Int) -> Int = {
+local fn run_table(kind: Int, symbol: Int, mut ct: Buf, mut out: Buf, at: Int) -> Int = {
   let base = region(kind)
-  bytes.put_u8(out, at, symbol)
-  bytes.put_i64_le(ct, base + 8 * symbol, int.bshl(base + CT_STATES, 32))
-  bytes.put_u16_le(ct, base + CT_STATES, 0)
-  bytes.put_i64_le(ct, base + CT_LOG, 0)
+  bytes.put_int(out, at, symbol, U8)
+  bytes.put_int(ct, base + 8 * symbol, int.bshl(base + CT_STATES, 32), I64Le)
+  bytes.put_int(ct, base + CT_STATES, 0, U16Le)
+  bytes.put_int(ct, base + CT_LOG, 0, I64Le)
   at + 1
 }
 
-local fn pick_mode(kind: Int, ns: Int, wk: Bytes) -> Int = {
+local fn pick_mode(kind: Int, ns: Int, wk: Span) -> Int = {
   let cat = CN + 256 * kind
   let alphabet = if kind == 0 then 36
   else if kind == 1 then 32 else 53
@@ -1074,7 +1091,7 @@ local fn pick_mode(kind: Int, ns: Int, wk: Bytes) -> Int = {
   var top = 0
   var s = 0
   while s < alphabet {
-    let c = bytes.get_u32_le(wk, cat + 4 * s) ?? 0
+    let c = bytes.try_get_int(wk, cat + 4 * s, U32Le) ?? 0
     if c > 0 then {
       top_symbol = s
     } else ()
@@ -1091,7 +1108,7 @@ local fn pick_mode(kind: Int, ns: Int, wk: Bytes) -> Int = {
   mode + int.bshl(top_symbol, 8)
 }
 
-local fn pick_table(kind: Int, ns: Int, last: Int, mut wk: Bytes, mut ct: Bytes, mut out: Bytes, at: Int) -> Int = {
+local fn pick_table(kind: Int, ns: Int, last: Int, mut wk: Buf, mut ct: Buf, mut out: Buf, at: Int) -> Int = {
   let choice = pick_mode(kind, ns, wk)
   let mode = int.band(choice, 255)
   let top_symbol = int.bshr(choice, 8)
@@ -1101,52 +1118,52 @@ local fn pick_table(kind: Int, ns: Int, last: Int, mut wk: Bytes, mut ct: Bytes,
   if stop < 0 then at else stop + int.bshl(mode, 32)
 }
 
-local fn encode(sq: Bytes, ns: Int, mut out: Bytes, at: Int, ct: Bytes, lb: Int, ob: Int, mb: Int) -> Int = {
-  let llog = bytes.get_i64_le(ct, lb + CT_LOG) ?? 0
-  let olog = bytes.get_i64_le(ct, ob + CT_LOG) ?? 0
-  let mlog = bytes.get_i64_le(ct, mb + CT_LOG) ?? 0
+local fn encode(sq: Span, ns: Int, mut out: Buf, at: Int, ct: Span, lb: Int, ob: Int, mb: Int) -> Int = {
+  let llog = bytes.try_get_int(ct, lb + CT_LOG, I64Le) ?? 0
+  let olog = bytes.try_get_int(ct, ob + CT_LOG, I64Le) ?? 0
+  let mlog = bytes.try_get_int(ct, mb + CT_LOG, I64Le) ?? 0
   var i = ns - 1
-  let m0 = bytes.get_i64_le(sq, 16 * i + 8) ?? 0
+  let m0 = bytes.try_get_int(sq, 16 * i + 8, I64Le) ?? 0
   var sm = first_state(ct, mb, int.band(int.bshr(m0, 8), 255))
   var so = first_state(ct, ob, int.band(int.bshr(m0, 16), 255))
   var sl = first_state(ct, lb, int.band(m0, 255))
-  var acc = bytes.get_i64_le(sq, 16 * i) ?? 0
+  var acc = bytes.try_get_int(sq, 16 * i, I64Le) ?? 0
   var nb = int.band(int.bshr(m0, 24), 255)
   var op = at
-  bytes.put_i64_le(out, op, acc)
+  bytes.put_int(out, op, acc, I64Le)
   op = op + int.bshr(nb, 3)
   acc = int.bshr_logical(acc, int.band(nb, 56))
   nb = int.band(nb, 7)
   i = i - 1
   while i >= 0 {
-    let m = bytes.get_i64_le(sq, 16 * i + 8) ?? 0
-    let el = bytes.get_i64_le(ct, lb + 8 * int.band(m, 255)) ?? 0
+    let m = bytes.try_get_int(sq, 16 * i + 8, I64Le) ?? 0
+    let el = bytes.try_get_int(ct, lb + 8 * int.band(m, 255), I64Le) ?? 0
     let nl = int.bshr(sl + int.band(el, 4294967295), 16)
     let rl = int.bshr(sl, nl)
     var w = sl - int.bshl(rl, nl)
-    sl = bytes.get_u16_le(ct, int.bshr(el, 32) + 2 * rl) ?? 0
-    let em = bytes.get_i64_le(ct, mb + 8 * int.band(int.bshr(m, 8), 255)) ?? 0
+    sl = bytes.try_get_int(ct, int.bshr(el, 32) + 2 * rl, U16Le) ?? 0
+    let em = bytes.try_get_int(ct, mb + 8 * int.band(int.bshr(m, 8), 255), I64Le) ?? 0
     let nm = int.bshr(sm + int.band(em, 4294967295), 16)
     let rm = int.bshr(sm, nm)
     w = int.bshl(w - rm, nm) + sm
-    sm = bytes.get_u16_le(ct, int.bshr(em, 32) + 2 * rm) ?? 0
-    let eo = bytes.get_i64_le(ct, ob + 8 * int.band(int.bshr(m, 16), 255)) ?? 0
+    sm = bytes.try_get_int(ct, int.bshr(em, 32) + 2 * rm, U16Le) ?? 0
+    let eo = bytes.try_get_int(ct, ob + 8 * int.band(int.bshr(m, 16), 255), I64Le) ?? 0
     let no = int.bshr(so + int.band(eo, 4294967295), 16)
     let ro = int.bshr(so, no)
     w = int.bshl(w - ro, no) + so
-    so = bytes.get_u16_le(ct, int.bshr(eo, 32) + 2 * ro) ?? 0
+    so = bytes.try_get_int(ct, int.bshr(eo, 32) + 2 * ro, U16Le) ?? 0
     acc = int.bor(acc, int.bshl(w, nb))
     nb = nb + nl + nm + no
     let extra = int.band(int.bshr(m, 24), 255)
     if nb + extra > 63 then {
-      bytes.put_i64_le(out, op, acc)
+      bytes.put_int(out, op, acc, I64Le)
       op = op + int.bshr(nb, 3)
       acc = int.bshr_logical(acc, int.band(nb, 56))
       nb = int.band(nb, 7)
     } else ()
-    acc = int.bor(acc, int.bshl(bytes.get_i64_le(sq, 16 * i) ?? 0, nb))
+    acc = int.bor(acc, int.bshl(bytes.try_get_int(sq, 16 * i, I64Le) ?? 0, nb))
     nb = nb + extra
-    bytes.put_i64_le(out, op, acc)
+    bytes.put_int(out, op, acc, I64Le)
     op = op + int.bshr(nb, 3)
     acc = int.bshr_logical(acc, int.band(nb, 56))
     nb = int.band(nb, 7)
@@ -1154,121 +1171,124 @@ local fn encode(sq: Bytes, ns: Int, mut out: Bytes, at: Int, ct: Bytes, lb: Int,
   }
   acc = int.bor(acc, int.bshl(int.band(sm, int.bshl(1, mlog) - 1), nb))
   nb = nb + mlog
-  bytes.put_i64_le(out, op, acc)
+  bytes.put_int(out, op, acc, I64Le)
   op = op + int.bshr(nb, 3)
   acc = int.bshr_logical(acc, int.band(nb, 56))
   nb = int.band(nb, 7)
   acc = int.bor(acc, int.bshl(int.band(so, int.bshl(1, olog) - 1), nb))
   nb = nb + olog
-  bytes.put_i64_le(out, op, acc)
+  bytes.put_int(out, op, acc, I64Le)
   op = op + int.bshr(nb, 3)
   acc = int.bshr_logical(acc, int.band(nb, 56))
   nb = int.band(nb, 7)
   acc = int.bor(acc, int.bshl(int.band(sl, int.bshl(1, llog) - 1), nb))
   nb = nb + llog
-  bytes.put_i64_le(out, op, acc)
+  bytes.put_int(out, op, acc, I64Le)
   op = op + int.bshr(nb, 3)
   acc = int.bshr_logical(acc, int.band(nb, 56))
   nb = int.band(nb, 7)
   acc = int.bor(acc, int.bshl(1, nb))
-  bytes.put_i64_le(out, op, acc)
+  bytes.put_int(out, op, acc, I64Le)
   op + int.bshr(nb + 8, 3)
 }
 
 local fn active(kind: Int, choice: Int) -> Int =
   if int.bshr(choice, 32) == 0 then region(3 + kind) else region(kind)
 
-local fn sequence_body(sq: Bytes, ns: Int, mut out: Bytes, at: Int, mut wk: Bytes, mut ct: Bytes) -> Int = {
+local fn sequence_body(sq: Span, ns: Int, mut out: Buf, at: Int, mut wk: Buf, mut ct: Buf) -> Int = {
   count_codes(sq, ns, wk)
-  let m = bytes.get_i64_le(sq, 16 * (ns - 1) + 8) ?? 0
+  let m = bytes.try_get_int(sq, 16 * (ns - 1) + 8, I64Le) ?? 0
   let a = pick_table(0, ns, int.band(m, 255), wk, ct, out, at + 1)
   let b = pick_table(1, ns, int.band(int.bshr(m, 16), 255), wk, ct, out, int.band(a, LOW32))
   let c = pick_table(2, ns, int.band(int.bshr(m, 8), 255), wk, ct, out, int.band(b, LOW32))
-  bytes.put_u8(
+  bytes.put_int(
     out,
     at,
     int.bshl(int.bshr(a, 32), 6) + int.bshl(int.bshr(b, 32), 4) + int.bshl(int.bshr(c, 32), 2),
+    U8,
   )
   encode(sq, ns, out, int.band(c, LOW32), ct, active(0, a), active(1, b), active(2, c))
 }
 
-local fn sequences(sq: Bytes, ns: Int, mut out: Bytes, at: Int, mut wk: Bytes, mut ct: Bytes) -> Int = {
+local fn sequences(sq: Span, ns: Int, mut out: Buf, at: Int, mut wk: Buf, mut ct: Buf) -> Int = {
   var op = at
   if ns < 128 then {
-    bytes.put_u8(out, op, ns)
+    bytes.put_int(out, op, ns, U8)
     op = op + 1
   } else if ns < 32512 then {
-    bytes.put_u8(out, op, int.bshr(ns, 8) + 128)
-    bytes.put_u8(out, op + 1, int.band(ns, 255))
+    bytes.put_int(out, op, int.bshr(ns, 8) + 128, U8)
+    bytes.put_int(out, op + 1, int.band(ns, 255), U8)
     op = op + 2
   } else {
-    bytes.put_u8(out, op, 255)
-    bytes.put_u16_le(out, op + 1, ns - 32512)
+    bytes.put_int(out, op, 255, U8)
+    bytes.put_int(out, op + 1, ns - 32512, U16Le)
     op = op + 3
   }
   if ns == 0 then op
   else sequence_body(sq, ns, out, op, wk, ct)
 }
 
-local fn count_bytes(lit: Bytes, n: Int, mut wk: Bytes) -> Unit = {
-  guard bytes.len(wk) >= 17152 else bytes.put_u8(wk, 17151, 0)
+local fn count_bytes(lit: Span, n: Int, mut wk: Buf) -> Unit = {
+  guard bytes.len(wk) >= 17152 else bytes.put_int(wk, 17151, 0, U8)
   var z = 0
   while z < 1024 {
-    bytes.put_i64_le(wk, HC + z, 0)
-    bytes.put_i64_le(wk, HX + z, 0)
-    bytes.put_i64_le(wk, HX + 1024 + z, 0)
-    bytes.put_i64_le(wk, HX + 2048 + z, 0)
+    bytes.put_int(wk, HC + z, 0, I64Le)
+    bytes.put_int(wk, HX + z, 0, I64Le)
+    bytes.put_int(wk, HX + 1024 + z, 0, I64Le)
+    bytes.put_int(wk, HX + 2048 + z, 0, I64Le)
     z = z + 8
   }
   var i = 0
   while i + 8 <= n {
-    let w = bytes.get_i64_le(lit, i) ?? 0
+    let w = bytes.try_get_int(lit, i, I64Le) ?? 0
     let a = HC + 4 * int.band(w, 255)
-    bytes.put_u32_le(wk, a, (bytes.get_u32_le(wk, a) ?? 0) + 1)
+    bytes.put_int(wk, a, (bytes.try_get_int(wk, a, U32Le) ?? 0) + 1, U32Le)
     let b = HX + 4 * int.band(int.bshr(w, 8), 255)
-    bytes.put_u32_le(wk, b, (bytes.get_u32_le(wk, b) ?? 0) + 1)
+    bytes.put_int(wk, b, (bytes.try_get_int(wk, b, U32Le) ?? 0) + 1, U32Le)
     let c = HX + 1024 + 4 * int.band(int.bshr(w, 16), 255)
-    bytes.put_u32_le(wk, c, (bytes.get_u32_le(wk, c) ?? 0) + 1)
+    bytes.put_int(wk, c, (bytes.try_get_int(wk, c, U32Le) ?? 0) + 1, U32Le)
     let d = HX + 2048 + 4 * int.band(int.bshr(w, 24), 255)
-    bytes.put_u32_le(wk, d, (bytes.get_u32_le(wk, d) ?? 0) + 1)
+    bytes.put_int(wk, d, (bytes.try_get_int(wk, d, U32Le) ?? 0) + 1, U32Le)
     let e = HC + 4 * int.band(int.bshr(w, 32), 255)
-    bytes.put_u32_le(wk, e, (bytes.get_u32_le(wk, e) ?? 0) + 1)
+    bytes.put_int(wk, e, (bytes.try_get_int(wk, e, U32Le) ?? 0) + 1, U32Le)
     let f = HX + 4 * int.band(int.bshr(w, 40), 255)
-    bytes.put_u32_le(wk, f, (bytes.get_u32_le(wk, f) ?? 0) + 1)
+    bytes.put_int(wk, f, (bytes.try_get_int(wk, f, U32Le) ?? 0) + 1, U32Le)
     let g = HX + 1024 + 4 * int.band(int.bshr(w, 48), 255)
-    bytes.put_u32_le(wk, g, (bytes.get_u32_le(wk, g) ?? 0) + 1)
+    bytes.put_int(wk, g, (bytes.try_get_int(wk, g, U32Le) ?? 0) + 1, U32Le)
     let h = HX + 2048 + 4 * int.bshr_logical(w, 56)
-    bytes.put_u32_le(wk, h, (bytes.get_u32_le(wk, h) ?? 0) + 1)
+    bytes.put_int(wk, h, (bytes.try_get_int(wk, h, U32Le) ?? 0) + 1, U32Le)
     i = i + 8
   }
   while i < n {
     let a = HC + 4 * lit[i]
-    bytes.put_u32_le(wk, a, (bytes.get_u32_le(wk, a) ?? 0) + 1)
+    bytes.put_int(wk, a, (bytes.try_get_int(wk, a, U32Le) ?? 0) + 1, U32Le)
     i = i + 1
   }
   var s = 0
   while s < 1024 {
-    bytes.put_u32_le(
+    bytes.put_int(
       wk,
       HC + s,
-      (bytes.get_u32_le(wk, HC + s) ?? 0) + (bytes.get_u32_le(wk, HX + s) ?? 0) + (bytes.get_u32_le(
+      (bytes.try_get_int(wk, HC + s, U32Le) ?? 0) + (bytes.try_get_int(wk, HX + s, U32Le) ?? 0) + (bytes.try_get_int(
         wk,
         HX + 1024 + s,
-      ) ?? 0) + (bytes.get_u32_le(wk, HX + 2048 + s) ?? 0),
+        U32Le,
+      ) ?? 0) + (bytes.try_get_int(wk, HX + 2048 + s, U32Le) ?? 0),
+      U32Le,
     )
     s = s + 4
   }
 }
 
-local fn gather(mut wk: Bytes) -> Int = {
+local fn gather(mut wk: Buf) -> Int = {
   var present = 0
   var top = 0
   var top_symbol = 0
   var s = 0
   while s < 256 {
-    let c = bytes.get_u32_le(wk, HC + 4 * s) ?? 0
+    let c = bytes.try_get_int(wk, HC + 4 * s, U32Le) ?? 0
     if c > 0 then {
-      bytes.put_i64_le(wk, HK + 8 * present, c * 256 + s)
+      bytes.put_int(wk, HK + 8 * present, c * 256 + s, I64Le)
       present = present + 1
       top_symbol = s
     } else ()
@@ -1280,18 +1300,18 @@ local fn gather(mut wk: Bytes) -> Int = {
   present + int.bshl(top_symbol, 16) + int.bshl(top, 32)
 }
 
-local fn sort_keys(mut wk: Bytes, n: Int) -> Unit = {
+local fn sort_keys(mut wk: Buf, n: Int) -> Unit = {
   var gap = 57
   while gap > 0 {
     var i = gap
     while i < n {
-      let v = bytes.get_i64_le(wk, HK + 8 * i) ?? 0
+      let v = bytes.try_get_int(wk, HK + 8 * i, I64Le) ?? 0
       var j = i
-      while j >= gap and (bytes.get_i64_le(wk, HK + 8 * (j - gap)) ?? 0) > v {
-        bytes.put_i64_le(wk, HK + 8 * j, bytes.get_i64_le(wk, HK + 8 * (j - gap)) ?? 0)
+      while j >= gap and (bytes.try_get_int(wk, HK + 8 * (j - gap), I64Le) ?? 0) > v {
+        bytes.put_int(wk, HK + 8 * j, bytes.try_get_int(wk, HK + 8 * (j - gap), I64Le) ?? 0, I64Le)
         j = j - gap
       }
-      bytes.put_i64_le(wk, HK + 8 * j, v)
+      bytes.put_int(wk, HK + 8 * j, v, I64Le)
       i = i + 1
     }
     gap = if gap == 57 then 23
@@ -1301,10 +1321,10 @@ local fn sort_keys(mut wk: Bytes, n: Int) -> Unit = {
   }
 }
 
-local fn grow_tree(mut wk: Bytes, present: Int) -> Unit = {
+local fn grow_tree(mut wk: Buf, present: Int) -> Unit = {
   var i = 0
   while i < present {
-    bytes.put_i64_le(wk, HN + 8 * i, int.bshr(bytes.get_i64_le(wk, HK + 8 * i) ?? 0, 8))
+    bytes.put_int(wk, HN + 8 * i, int.bshr(bytes.try_get_int(wk, HK + 8 * i, I64Le) ?? 0, 8), I64Le)
     i = i + 1
   }
   var leaf = 0
@@ -1313,9 +1333,10 @@ local fn grow_tree(mut wk: Bytes, present: Int) -> Unit = {
   let nodes = 2 * present - 1
   while next < nodes {
     var a = node
-    if leaf < present and (node >= next or (bytes.get_i64_le(wk, HN + 8 * leaf) ?? 0) <= (bytes.get_i64_le(
+    if leaf < present and (node >= next or (bytes.try_get_int(wk, HN + 8 * leaf, I64Le) ?? 0) <= (bytes.try_get_int(
       wk,
       HN + 8 * node,
+      I64Le,
     ) ?? 0)) then {
       a = leaf
       leaf = leaf + 1
@@ -1323,81 +1344,93 @@ local fn grow_tree(mut wk: Bytes, present: Int) -> Unit = {
       node = node + 1
     }
     var b = node
-    if leaf < present and (node >= next or (bytes.get_i64_le(wk, HN + 8 * leaf) ?? 0) <= (bytes.get_i64_le(
+    if leaf < present and (node >= next or (bytes.try_get_int(wk, HN + 8 * leaf, I64Le) ?? 0) <= (bytes.try_get_int(
       wk,
       HN + 8 * node,
+      I64Le,
     ) ?? 0)) then {
       b = leaf
       leaf = leaf + 1
     } else {
       node = node + 1
     }
-    bytes.put_i64_le(
+    bytes.put_int(
       wk,
       HN + 8 * next,
-      (bytes.get_i64_le(wk, HN + 8 * a) ?? 0) + (bytes.get_i64_le(wk, HN + 8 * b) ?? 0),
+      (bytes.try_get_int(wk, HN + 8 * a, I64Le) ?? 0) + (bytes.try_get_int(wk, HN + 8 * b, I64Le) ?? 0),
+      I64Le,
     )
-    bytes.put_u16_le(wk, HP + 2 * a, next)
-    bytes.put_u16_le(wk, HP + 2 * b, next)
+    bytes.put_int(wk, HP + 2 * a, next, U16Le)
+    bytes.put_int(wk, HP + 2 * b, next, U16Le)
     next = next + 1
   }
   let root = nodes - 1
-  bytes.put_u8(wk, HD + root, 0)
+  bytes.put_int(wk, HD + root, 0, U8)
   var k = root - 1
   while k >= 0 {
-    bytes.put_u8(wk, HD + k, wk[HD + (bytes.get_u16_le(wk, HP + 2 * k) ?? 0)] + 1)
+    bytes.put_int(wk, HD + k, wk[HD + (bytes.try_get_int(wk, HP + 2 * k, U16Le) ?? 0)] + 1, U8)
     k = k - 1
   }
 }
 
-local fn limit_lengths(mut wk: Bytes, present: Int) -> Int = {
+local fn limit_lengths(mut wk: Buf, present: Int) -> Int = {
   var z = 0
   while z < 16 {
-    bytes.put_i64_le(wk, BL + 8 * z, 0)
+    bytes.put_int(wk, BL + 8 * z, 0, I64Le)
     z = z + 1
   }
   var i = 0
   while i < present {
     let d = wk[HD + i]
     let a = BL + 8 * (if d > 11 then 11 else d)
-    bytes.put_i64_le(wk, a, (bytes.get_i64_le(wk, a) ?? 0) + 1)
+    bytes.put_int(wk, a, (bytes.try_get_int(wk, a, I64Le) ?? 0) + 1, I64Le)
     i = i + 1
   }
   var total = 0
   var l = 1
   while l <= 11 {
-    total = total + int.bshl(bytes.get_i64_le(wk, BL + 8 * l) ?? 0, 11 - l)
+    total = total + int.bshl(bytes.try_get_int(wk, BL + 8 * l, I64Le) ?? 0, 11 - l)
     l = l + 1
   }
   while total > 2048 {
-    bytes.put_i64_le(wk, BL + 88, (bytes.get_i64_le(wk, BL + 88) ?? 0) - 1)
+    bytes.put_int(wk, BL + 88, (bytes.try_get_int(wk, BL + 88, I64Le) ?? 0) - 1, I64Le)
     var j = 10
-    while j > 1 and (bytes.get_i64_le(wk, BL + 8 * j) ?? 0) == 0 {
+    while j > 1 and (bytes.try_get_int(wk, BL + 8 * j, I64Le) ?? 0) == 0 {
       j = j - 1
     }
-    bytes.put_i64_le(wk, BL + 8 * j, (bytes.get_i64_le(wk, BL + 8 * j) ?? 0) - 1)
-    bytes.put_i64_le(wk, BL + 8 * j + 8, (bytes.get_i64_le(wk, BL + 8 * j + 8) ?? 0) + 2)
+    bytes.put_int(wk, BL + 8 * j, (bytes.try_get_int(wk, BL + 8 * j, I64Le) ?? 0) - 1, I64Le)
+    bytes.put_int(
+      wk,
+      BL + 8 * j + 8,
+      (bytes.try_get_int(wk, BL + 8 * j + 8, I64Le) ?? 0) + 2,
+      I64Le,
+    )
     total = total - 1
   }
   var longest = 11
-  while longest > 1 and (bytes.get_i64_le(wk, BL + 8 * longest) ?? 0) == 0 {
+  while longest > 1 and (bytes.try_get_int(wk, BL + 8 * longest, I64Le) ?? 0) == 0 {
     longest = longest - 1
   }
   longest
 }
 
-local fn assign_codes(mut wk: Bytes, present: Int, longest: Int) -> Int = {
+local fn assign_codes(mut wk: Buf, present: Int, longest: Int) -> Int = {
   var z = 0
   while z < 256 {
-    bytes.put_i64_le(wk, HL + z, 0)
+    bytes.put_int(wk, HL + z, 0, I64Le)
     z = z + 8
   }
   var idx = 0
   var len = longest
   while len >= 1 {
-    var c = bytes.get_i64_le(wk, BL + 8 * len) ?? 0
+    var c = bytes.try_get_int(wk, BL + 8 * len, I64Le) ?? 0
     while c > 0 {
-      bytes.put_u8(wk, HL + int.band(bytes.get_i64_le(wk, HK + 8 * idx) ?? 0, 255), len)
+      bytes.put_int(
+        wk,
+        HL + int.band(bytes.try_get_int(wk, HK + 8 * idx, I64Le) ?? 0, 255),
+        len,
+        U8,
+      )
       idx = idx + 1
       c = c - 1
     }
@@ -1406,8 +1439,8 @@ local fn assign_codes(mut wk: Bytes, present: Int, longest: Int) -> Int = {
   var low = 0
   var r = longest
   while r > 0 {
-    bytes.put_i64_le(wk, VR + 8 * r, low)
-    low = int.bshr(low + (bytes.get_i64_le(wk, BL + 8 * r) ?? 0), 1)
+    bytes.put_int(wk, VR + 8 * r, low, I64Le)
+    low = int.bshr(low + (bytes.try_get_int(wk, BL + 8 * r, I64Le) ?? 0), 1)
     r = r - 1
   }
   var bits = 0
@@ -1415,21 +1448,21 @@ local fn assign_codes(mut wk: Bytes, present: Int, longest: Int) -> Int = {
   while s < 256 {
     let l = wk[HL + s]
     if l > 0 then {
-      let v = bytes.get_i64_le(wk, VR + 8 * l) ?? 0
-      bytes.put_i64_le(wk, VR + 8 * l, v + 1)
-      bytes.put_u16_le(wk, HV + 2 * s, int.bshl(l, 12) + v)
-      bytes.put_u8(wk, HW + s, longest + 1 - l)
-      bits = bits + l * (bytes.get_u32_le(wk, HC + 4 * s) ?? 0)
+      let v = bytes.try_get_int(wk, VR + 8 * l, I64Le) ?? 0
+      bytes.put_int(wk, VR + 8 * l, v + 1, I64Le)
+      bytes.put_int(wk, HV + 2 * s, int.bshl(l, 12) + v, U16Le)
+      bytes.put_int(wk, HW + s, longest + 1 - l, U8)
+      bits = bits + l * (bytes.try_get_int(wk, HC + 4 * s, U32Le) ?? 0)
     } else {
-      bytes.put_u16_le(wk, HV + 2 * s, 0)
-      bytes.put_u8(wk, HW + s, 0)
+      bytes.put_int(wk, HV + 2 * s, 0, U16Le)
+      bytes.put_int(wk, HW + s, 0, U8)
     }
     s = s + 1
   }
   bits
 }
 
-local fn weights_stream(mut out: Bytes, at: Int, mut wk: Bytes, mut ct: Bytes, count: Int, nsym: Int, log: Int) -> Int = {
+local fn weights_stream(mut out: Buf, at: Int, mut wk: Buf, mut ct: Buf, count: Int, nsym: Int, log: Int) -> Int = {
   let base = region(6)
   var op = write_counts(out, at, wk, nsym, log)
   build_ct(ct, base, wk, nsym, log)
@@ -1442,19 +1475,19 @@ local fn weights_stream(mut out: Bytes, at: Int, mut wk: Bytes, mut ct: Bytes, c
   var nb = 0
   var i = count - 3
   while i >= 0 {
-    let e = bytes.get_i64_le(ct, base + 8 * wk[HW + i]) ?? 0
+    let e = bytes.try_get_int(ct, base + 8 * wk[HW + i], I64Le) ?? 0
     let even = int.band(i, 1) == 0
     let st = if even then s1 else s2
     let take = int.bshr(st + int.band(e, LOW32), 16)
     acc = int.bor(acc, int.bshl(int.band(st, int.bshl(1, take) - 1), nb))
     nb = nb + take
-    let nx = bytes.get_u16_le(ct, int.bshr(e, 32) + 2 * int.bshr(st, take)) ?? 0
+    let nx = bytes.try_get_int(ct, int.bshr(e, 32) + 2 * int.bshr(st, take), U16Le) ?? 0
     if even then {
       s1 = nx
     } else {
       s2 = nx
     }
-    bytes.put_i64_le(out, op, acc)
+    bytes.put_int(out, op, acc, I64Le)
     op = op + int.bshr(nb, 3)
     acc = int.bshr_logical(acc, int.band(nb, 56))
     nb = int.band(nb, 7)
@@ -1466,27 +1499,27 @@ local fn weights_stream(mut out: Bytes, at: Int, mut wk: Bytes, mut ct: Bytes, c
   acc = int.bor(acc, int.bshl(int.band(s1, mask), nb))
   nb = nb + log
   acc = int.bor(acc, int.bshl(1, nb))
-  bytes.put_i64_le(out, op, acc)
+  bytes.put_int(out, op, acc, I64Le)
   op + int.bshr(nb + 8, 3)
 }
 
-local fn weights_fse(mut out: Bytes, at: Int, mut wk: Bytes, mut ct: Bytes, count: Int) -> Int = {
+local fn weights_fse(mut out: Buf, at: Int, mut wk: Buf, mut ct: Buf, count: Int) -> Int = {
   var z = 0
   while z < 64 {
-    bytes.put_i64_le(wk, WC + z, 0)
+    bytes.put_int(wk, WC + z, 0, I64Le)
     z = z + 8
   }
   var i = 0
   while i < count {
     let a = WC + 4 * wk[HW + i]
-    bytes.put_u32_le(wk, a, (bytes.get_u32_le(wk, a) ?? 0) + 1)
+    bytes.put_int(wk, a, (bytes.try_get_int(wk, a, U32Le) ?? 0) + 1, U32Le)
     i = i + 1
   }
   var heaviest = 0
   var top = 0
   var w = 0
   while w < 13 {
-    let c = bytes.get_u32_le(wk, WC + 4 * w) ?? 0
+    let c = bytes.try_get_int(wk, WC + 4 * w, U32Le) ?? 0
     if c > 0 then {
       heaviest = w
     } else ()
@@ -1504,95 +1537,95 @@ local fn weights_fse(mut out: Bytes, at: Int, mut wk: Bytes, mut ct: Bytes, coun
   }
 }
 
-local fn weights_direct(mut out: Bytes, at: Int, wk: Bytes, count: Int) -> Int = {
-  bytes.put_u8(out, at, 127 + count)
+local fn weights_direct(mut out: Buf, at: Int, wk: Span, count: Int) -> Int = {
+  bytes.put_int(out, at, 127 + count, U8)
   var i = 0
   var op = at + 1
   while i < count {
     let lowhalf = if i + 1 < count then wk[HW + i + 1] else 0
-    bytes.put_u8(out, op, int.bshl(wk[HW + i], 4) + lowhalf)
+    bytes.put_int(out, op, int.bshl(wk[HW + i], 4) + lowhalf, U8)
     op = op + 1
     i = i + 2
   }
   op
 }
 
-local fn write_weights(mut out: Bytes, at: Int, mut wk: Bytes, mut ct: Bytes, count: Int) -> Int = {
+local fn write_weights(mut out: Buf, at: Int, mut wk: Buf, mut ct: Buf, count: Int) -> Int = {
   let stop = weights_fse(out, at + 1, wk, ct, count)
   let size = stop - at - 1
   if stop > 0 and size > 1 and size < 128 and size < int.bshr(count, 1) then {
-    bytes.put_u8(out, at, size)
+    bytes.put_int(out, at, size, U8)
     stop
   } else if count <= 128 then weights_direct(out, at, wk, count)
   else -1
 }
 
-local fn stream(lit: Bytes, lo: Int, hi: Int, wk: Bytes, mut out: Bytes, at: Int) -> Int = {
+local fn stream(lit: Span, lo: Int, hi: Int, wk: Span, mut out: Buf, at: Int) -> Int = {
   guard bytes.len(wk) >= 17152 else wk[17151]
   var acc = 0
   var nb = 0
   var op = at
   var i = hi - 1
   while i - 3 >= lo {
-    let four = bytes.get_u32_le(lit, i - 3) ?? 0
-    let a = bytes.get_u16_le(wk, HV + 2 * int.band(int.bshr(four, 24), 255)) ?? 0
+    let four = bytes.try_get_int(lit, i - 3, U32Le) ?? 0
+    let a = bytes.try_get_int(wk, HV + 2 * int.band(int.bshr(four, 24), 255), U16Le) ?? 0
     acc = int.bor(acc, int.bshl(int.band(a, 4095), nb))
     nb = nb + int.bshr(a, 12)
-    let b = bytes.get_u16_le(wk, HV + 2 * int.band(int.bshr(four, 16), 255)) ?? 0
+    let b = bytes.try_get_int(wk, HV + 2 * int.band(int.bshr(four, 16), 255), U16Le) ?? 0
     acc = int.bor(acc, int.bshl(int.band(b, 4095), nb))
     nb = nb + int.bshr(b, 12)
-    let c = bytes.get_u16_le(wk, HV + 2 * int.band(int.bshr(four, 8), 255)) ?? 0
+    let c = bytes.try_get_int(wk, HV + 2 * int.band(int.bshr(four, 8), 255), U16Le) ?? 0
     acc = int.bor(acc, int.bshl(int.band(c, 4095), nb))
     nb = nb + int.bshr(c, 12)
-    let d = bytes.get_u16_le(wk, HV + 2 * int.band(four, 255)) ?? 0
+    let d = bytes.try_get_int(wk, HV + 2 * int.band(four, 255), U16Le) ?? 0
     acc = int.bor(acc, int.bshl(int.band(d, 4095), nb))
     nb = nb + int.bshr(d, 12)
-    bytes.put_i64_le(out, op, acc)
+    bytes.put_int(out, op, acc, I64Le)
     op = op + int.bshr(nb, 3)
     acc = int.bshr_logical(acc, int.band(nb, 56))
     nb = int.band(nb, 7)
     i = i - 4
   }
   while i >= lo {
-    let a = bytes.get_u16_le(wk, HV + 2 * lit[i]) ?? 0
+    let a = bytes.try_get_int(wk, HV + 2 * lit[i], U16Le) ?? 0
     acc = int.bor(acc, int.bshl(int.band(a, 4095), nb))
     nb = nb + int.bshr(a, 12)
-    bytes.put_i64_le(out, op, acc)
+    bytes.put_int(out, op, acc, I64Le)
     op = op + int.bshr(nb, 3)
     acc = int.bshr_logical(acc, int.band(nb, 56))
     nb = int.band(nb, 7)
     i = i - 1
   }
   acc = int.bor(acc, int.bshl(1, nb))
-  bytes.put_i64_le(out, op, acc)
+  bytes.put_int(out, op, acc, I64Le)
   op + int.bshr(nb + 8, 3)
 }
 
-local fn four_streams(lit: Bytes, n: Int, wk: Bytes, mut out: Bytes, at: Int) -> Int = {
+local fn four_streams(lit: Span, n: Int, wk: Span, mut out: Buf, at: Int) -> Int = {
   let seg = int.bshr(n + 3, 2)
   let e1 = stream(lit, 0, seg, wk, out, at + 6)
   let e2 = stream(lit, seg, 2 * seg, wk, out, e1)
   let e3 = stream(lit, 2 * seg, 3 * seg, wk, out, e2)
   let e4 = stream(lit, 3 * seg, n, wk, out, e3)
-  bytes.put_u16_le(out, at, e1 - at - 6)
-  bytes.put_u16_le(out, at + 2, e2 - e1)
-  bytes.put_u16_le(out, at + 4, e3 - e2)
+  bytes.put_int(out, at, e1 - at - 6, U16Le)
+  bytes.put_int(out, at + 2, e2 - e1, U16Le)
+  bytes.put_int(out, at + 4, e3 - e2, U16Le)
   e4
 }
 
-local fn plain_literals(lit: Bytes, n: Int, kind: Int, mut out: Bytes, at: Int) -> Int = {
+local fn plain_literals(lit: Span, n: Int, kind: Int, mut out: Buf, at: Int) -> Int = {
   let hl = if n > 4095 then 3
   else if n > 31 then 2 else 1
   if hl == 1 then {
-    bytes.put_u8(out, at, kind + int.bshl(n, 3))
+    bytes.put_int(out, at, kind + int.bshl(n, 3), U8)
   } else if hl == 2 then {
-    bytes.put_u16_le(out, at, kind + 4 + int.bshl(n, 4))
+    bytes.put_int(out, at, kind + 4 + int.bshl(n, 4), U16Le)
   } else {
-    bytes.put_u16_le(out, at, int.band(kind + 12 + int.bshl(n, 4), 65535))
-    bytes.put_u8(out, at + 2, int.bshr(n, 12))
+    bytes.put_int(out, at, int.band(kind + 12 + int.bshl(n, 4), 65535), U16Le)
+    bytes.put_int(out, at + 2, int.bshr(n, 12), U8)
   }
   if kind == 1 then {
-    bytes.put_u8(out, at + hl, lit[0])
+    bytes.put_int(out, at + hl, lit[0], U8)
     at + hl + 1
   } else {
     bytes.copy_from(out, lit, at + hl, 0, n)
@@ -1600,20 +1633,20 @@ local fn plain_literals(lit: Bytes, n: Int, kind: Int, mut out: Bytes, at: Int) 
   }
 }
 
-local fn literal_head(mut out: Bytes, at: Int, lh: Int, n: Int, size: Int, four: Bool) -> Unit =
+local fn literal_head(mut out: Buf, at: Int, lh: Int, n: Int, size: Int, four: Bool) -> Unit =
   if lh == 3 then {
     let v = 2 + (if four then 4 else 0) + int.bshl(n, 4) + int.bshl(size, 14)
-    bytes.put_u16_le(out, at, int.band(v, 65535))
-    bytes.put_u8(out, at + 2, int.bshr(v, 16))
+    bytes.put_int(out, at, int.band(v, 65535), U16Le)
+    bytes.put_int(out, at + 2, int.bshr(v, 16), U8)
   } else if lh == 4 then {
-    bytes.put_u32_le(out, at, 10 + int.bshl(n, 4) + int.bshl(size, 18))
+    bytes.put_int(out, at, 10 + int.bshl(n, 4) + int.bshl(size, 18), U32Le)
   } else {
     let v = 14 + int.bshl(n, 4) + int.bshl(size, 22)
-    bytes.put_u32_le(out, at, int.band(v, LOW32))
-    bytes.put_u8(out, at + 4, int.bshr(v, 32))
+    bytes.put_int(out, at, int.band(v, LOW32), U32Le)
+    bytes.put_int(out, at + 4, int.bshr(v, 32), U8)
   }
 
-local fn coded_literals(lit: Bytes, n: Int, top_symbol: Int, bits: Int, mut out: Bytes, at: Int, mut wk: Bytes, mut ct: Bytes) -> Int = {
+local fn coded_literals(lit: Span, n: Int, top_symbol: Int, bits: Int, mut out: Buf, at: Int, mut wk: Buf, mut ct: Buf) -> Int = {
   let lh = if n >= 16384 then 5
   else if n >= 1024 then 4 else 3
   let four = n >= 256
@@ -1633,7 +1666,7 @@ local fn coded_literals(lit: Bytes, n: Int, top_symbol: Int, bits: Int, mut out:
   }
 }
 
-local fn planned_literals(lit: Bytes, n: Int, mut out: Bytes, at: Int, mut wk: Bytes, mut ct: Bytes) -> Int = {
+local fn planned_literals(lit: Span, n: Int, mut out: Buf, at: Int, mut wk: Buf, mut ct: Buf) -> Int = {
   count_bytes(lit, n, wk)
   let seen = gather(wk)
   let present = int.band(seen, 65535)
@@ -1650,37 +1683,37 @@ local fn planned_literals(lit: Bytes, n: Int, mut out: Bytes, at: Int, mut wk: B
   }
 }
 
-local fn literals(lit: Bytes, n: Int, mut out: Bytes, at: Int, mut wk: Bytes, mut ct: Bytes) -> Int = {
+local fn literals(lit: Span, n: Int, mut out: Buf, at: Int, mut wk: Buf, mut ct: Buf) -> Int = {
   let stop = if n < 64 then -1
   else planned_literals(lit, n, out, at, wk, ct)
   if stop < 0 then plain_literals(lit, n, 0, out, at)
   else stop
 }
 
-local fn block(src: Bytes, bstart: Int, bend: Int, window: Int, mut out: Bytes, op: Int, mut ht: Bytes, mut sq: Bytes, mut lit: Bytes, mut wk: Bytes, mut ct: Bytes) -> Int = {
+local fn block(src: Bytes, bstart: Int, bend: Int, window: Int, mut out: Buf, op: Int, mut ht: Buf, mut sq: Buf, mut lit: Buf, mut wk: Buf, mut ct: Buf) -> Int = {
   let size = bend - bstart
   let tail_flag = if bend == bytes.len(src) then 1 else 0
-  let r0 = bytes.get_i64_le(wk, RS) ?? 0
-  let r1 = bytes.get_i64_le(wk, RS + 8) ?? 0
-  let r2 = bytes.get_i64_le(wk, RS + 16) ?? 0
+  let r0 = bytes.try_get_int(wk, RS, I64Le) ?? 0
+  let r1 = bytes.try_get_int(wk, RS + 8, I64Le) ?? 0
+  let r2 = bytes.try_get_int(wk, RS + 16, I64Le) ?? 0
   let ns = find(src, bstart, bend, window, ht, sq, lit, wk)
   let body = op + 3
-  let mid = literals(lit, bytes.get_i64_le(wk, RS + 24) ?? 0, out, body, wk, ct)
+  let mid = literals(lit, bytes.try_get_int(wk, RS + 24, I64Le) ?? 0, out, body, wk, ct)
   let stop = sequences(sq, ns, out, mid, wk, ct)
   let packed = stop - body
   if packed >= size then {
-    bytes.put_i64_le(wk, RS, r0)
-    bytes.put_i64_le(wk, RS + 8, r1)
-    bytes.put_i64_le(wk, RS + 16, r2)
+    bytes.put_int(wk, RS, r0, I64Le)
+    bytes.put_int(wk, RS + 8, r1, I64Le)
+    bytes.put_int(wk, RS + 16, r2, I64Le)
     let head = tail_flag + int.bshl(size, 3)
-    bytes.put_u16_le(out, op, int.band(head, 65535))
-    bytes.put_u8(out, op + 2, int.bshr(head, 16))
+    bytes.put_int(out, op, int.band(head, 65535), U16Le)
+    bytes.put_int(out, op + 2, int.bshr(head, 16), U8)
     bytes.copy_from(out, src, body, bstart, size)
     body + size
   } else {
     let head = tail_flag + 4 + int.bshl(packed, 3)
-    bytes.put_u16_le(out, op, int.band(head, 65535))
-    bytes.put_u8(out, op + 2, int.bshr(head, 16))
+    bytes.put_int(out, op, int.band(head, 65535), U16Le)
+    bytes.put_int(out, op + 2, int.bshr(head, 16), U8)
     stop
   }
 }
@@ -1693,60 +1726,60 @@ local fn window_log(n: Int) -> Int = {
   log
 }
 
-local fn frame_head(mut out: Bytes, n: Int, checksum: Bool) -> Int = {
-  bytes.put_u32_le(out, 0, 4247762216)
+local fn frame_head(mut out: Buf, n: Int, checksum: Bool) -> Int = {
+  bytes.put_int(out, 0, 4247762216, U32Le)
   let flags = if checksum then 4 else 0
-  bytes.put_u8(out, 5, int.bshl(window_log(n) - 10, 3))
+  bytes.put_int(out, 5, int.bshl(window_log(n) - 10, 3), U8)
   if n > LOW32 then {
-    bytes.put_u8(out, 4, 192 + flags)
-    bytes.put_i64_le(out, 6, n)
+    bytes.put_int(out, 4, 192 + flags, U8)
+    bytes.put_int(out, 6, n, I64Le)
     14
   } else {
-    bytes.put_u8(out, 4, 128 + flags)
-    bytes.put_u32_le(out, 6, n)
+    bytes.put_int(out, 4, 128 + flags, U8)
+    bytes.put_int(out, 6, n, U32Le)
     10
   }
 }
 
-local fn prepare(mut wk: Bytes, mut ct: Bytes) -> Unit = {
+local fn prepare(mut wk: Buf, mut ct: Buf) -> Unit = {
   let a = load_default(wk, LL_DEFAULT)
   build_ct(ct, region(3), wk, a, 6)
   let b = load_default(wk, OF_DEFAULT)
   build_ct(ct, region(4), wk, b, 5)
   let c = load_default(wk, ML_DEFAULT)
   build_ct(ct, region(5), wk, c, 6)
-  bytes.put_i64_le(wk, RS, 1)
-  bytes.put_i64_le(wk, RS + 8, 4)
-  bytes.put_i64_le(wk, RS + 16, 8)
+  bytes.put_int(wk, RS, 1, I64Le)
+  bytes.put_int(wk, RS + 8, 4, I64Le)
+  bytes.put_int(wk, RS + 16, 8, I64Le)
   var ll = 0
   while ll < 64 {
-    bytes.put_u32_le(wk, LLE + 4 * ll, length_entry(ll))
+    bytes.put_int(wk, LLE + 4 * ll, length_entry(ll), U32Le)
     ll = ll + 1
   }
   var mb = 0
   while mb < 128 {
-    bytes.put_u32_le(wk, MLE + 4 * mb, match_entry(mb))
+    bytes.put_int(wk, MLE + 4 * mb, match_entry(mb), U32Le)
     mb = mb + 1
   }
 }
 
 fn compress_with(src: Bytes, checksum: Bool) -> Bytes = {
   let n = bytes.len(src)
-  var out = OUT_CACHE
+  var out = bytes.thaw(OUT_CACHE)
   OUT_CACHE = bytes.new()
   if bytes.len(out) < n + int.bshr(n, 12) + OUT_SLACK then {
-    out = bytes.zeros(n + int.bshr(n, 12) + OUT_SLACK)
+    out = bytes.buf(n + int.bshr(n, 12) + OUT_SLACK)
   } else ()
-  var ht = bytes.zeros(int.bshl(4, HLOG))
-  var sq = bytes.zeros(16 * (int.bshr(BLOCK, 2) + 8))
-  var lit = bytes.zeros(BLOCK + 64)
-  var wk = bytes.zeros(WK_SIZE)
-  var ct = bytes.zeros(CT_SIZE)
+  var ht = bytes.buf(int.bshl(4, HLOG))
+  var sq = bytes.buf(16 * (int.bshr(BLOCK, 2) + 8))
+  var lit = bytes.buf(BLOCK + 64)
+  var wk = bytes.buf(WK_SIZE)
+  var ct = bytes.buf(CT_SIZE)
   prepare(wk, ct)
   let window = int.bshl(1, window_log(n))
   var op = frame_head(out, n, checksum)
   if n == 0 then {
-    bytes.put_u8(out, op, 1)
+    bytes.put_int(out, op, 1, U8)
     op = op + 3
   } else ()
   var pos = 0
@@ -1756,11 +1789,11 @@ fn compress_with(src: Bytes, checksum: Bool) -> Bytes = {
     pos = bend
   }
   if checksum then {
-    bytes.put_u32_le(out, op, int.band(xxh.xxh64(src, 0, n), LOW32))
+    bytes.put_int(out, op, int.band(xxh.xxh64(src, 0, n), LOW32), U32Le)
     op = op + 4
   } else ()
   let packed = bytes.take(out, op)
-  OUT_CACHE = out
+  OUT_CACHE = bytes.freeze(out)
   packed
 }
 
@@ -1770,15 +1803,15 @@ fn compress_ready() -> Int = {
   if bytes.len(out) < BLOCK + OUT_SLACK then {
     out = bytes.zeros(BLOCK + OUT_SLACK)
   } else ()
-  var ht = bytes.zeros(int.bshl(4, HLOG))
-  var sq = bytes.zeros(16 * (int.bshr(BLOCK, 2) + 8))
-  var lit = bytes.zeros(BLOCK + 64)
-  var wk = bytes.zeros(WK_SIZE)
-  var ct = bytes.zeros(CT_SIZE)
+  var ht = bytes.buf(int.bshl(4, HLOG))
+  var sq = bytes.buf(16 * (int.bshr(BLOCK, 2) + 8))
+  var lit = bytes.buf(BLOCK + 64)
+  var wk = bytes.buf(WK_SIZE)
+  var ct = bytes.buf(CT_SIZE)
   prepare(wk, ct)
-  bytes.put_u8(ht, 0, 1)
-  bytes.put_u8(sq, 0, 1)
-  bytes.put_u8(lit, 0, 1)
+  bytes.put_int(ht, 0, 1, U8)
+  bytes.put_int(sq, 0, 1, U8)
+  bytes.put_int(lit, 0, 1, U8)
   let held = bytes.len(out) + bytes.len(ht) + bytes.len(sq) + bytes.len(lit) + bytes.len(wk) + bytes.len(ct)
   BLOCK_CACHE = out
   held + (bytes.get(ht, 0) ?? 0) + (bytes.get(sq, 0) ?? 0) + (bytes.get(lit, 0) ?? 0)
@@ -1786,22 +1819,22 @@ fn compress_ready() -> Int = {
 
 fn compress_to(src: Bytes, checksum: Bool, sink: (Bytes, Int, Int) -> Unit) -> Int = {
   let n = bytes.len(src)
-  var out = BLOCK_CACHE
+  var out = bytes.thaw(BLOCK_CACHE)
   BLOCK_CACHE = bytes.new()
   if bytes.len(out) < BLOCK + OUT_SLACK then {
-    out = bytes.zeros(BLOCK + OUT_SLACK)
+    out = bytes.buf(BLOCK + OUT_SLACK)
   } else ()
-  var ht = bytes.zeros(int.bshl(4, HLOG))
-  var sq = bytes.zeros(16 * (int.bshr(BLOCK, 2) + 8))
-  var lit = bytes.zeros(BLOCK + 64)
-  var wk = bytes.zeros(WK_SIZE)
-  var ct = bytes.zeros(CT_SIZE)
+  var ht = bytes.buf(int.bshl(4, HLOG))
+  var sq = bytes.buf(16 * (int.bshr(BLOCK, 2) + 8))
+  var lit = bytes.buf(BLOCK + 64)
+  var wk = bytes.buf(WK_SIZE)
+  var ct = bytes.buf(CT_SIZE)
   prepare(wk, ct)
   let window = int.bshl(1, window_log(n))
   var op = frame_head(out, n, checksum)
   if n == 0 then {
-    bytes.put_u8(out, op, 1)
-    bytes.put_u16_le(out, op + 1, 0)
+    bytes.put_int(out, op, 1, U8)
+    bytes.put_int(out, op + 1, 0, U16Le)
     op = op + 3
   } else ()
   var total = 0
@@ -1809,18 +1842,18 @@ fn compress_to(src: Bytes, checksum: Bool, sink: (Bytes, Int, Int) -> Unit) -> I
   while pos < n {
     let bend = if pos + BLOCK < n then pos + BLOCK else n
     let stop = block(src, pos, bend, window, out, op, ht, sq, lit, wk, ct)
-    sink(out, 0, stop)
+    sink(bytes.slice(out, 0, stop), 0, stop)
     total = total + stop
     op = 0
     pos = bend
   }
   if checksum then {
-    bytes.put_u32_le(out, op, int.band(xxh.xxh64(src, 0, n), LOW32))
+    bytes.put_int(out, op, int.band(xxh.xxh64(src, 0, n), LOW32), U32Le)
     op = op + 4
   } else ()
-  if op > 0 then sink(out, 0, op)
+  if op > 0 then sink(bytes.slice(out, 0, op), 0, op)
   else ()
-  BLOCK_CACHE = out
+  BLOCK_CACHE = bytes.freeze(out)
   total + op
 }
 
